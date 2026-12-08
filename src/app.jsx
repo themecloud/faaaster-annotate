@@ -19,12 +19,15 @@ import {
   removeComment,
   reindex,
 } from "./lib/model.js";
-import { captureViewport } from "./lib/capture.js";
-import { resolveAnchor, anchorPoint } from "./lib/anchor.js";
+import { captureAnnotation } from "./lib/capture.js";
+import { resolveAnchor, anchorPoint, anchorBox, buildAreaAnchor } from "./lib/anchor.js";
+import { pinContext, areaContext } from "./lib/context.js";
+import { boundsOf, simplify, encodePoints } from "./lib/geometry.js";
 import { t } from "./lib/i18n.js";
 import { Toolbar } from "./components/Toolbar.jsx";
 import { CaptureOverlay } from "./components/CaptureOverlay.jsx";
 import { PinLayer } from "./components/PinLayer.jsx";
+import { ShapeLayer } from "./components/ShapeLayer.jsx";
 import { Thread } from "./components/Thread.jsx";
 import { Composer } from "./components/Composer.jsx";
 import { Sidebar } from "./components/Sidebar.jsx";
@@ -51,6 +54,84 @@ function initialState() {
   return { cookie, identity, mode };
 }
 
+// Pen of the drawing tool: the « Nouveau » status color, like a fresh pin.
+const PEN = { color: "#f43f5e", width: 3 };
+// Margin around a drawing's strokes: its zone (anchor box and capture).
+const DRAW_PADDING = 24;
+const MAX_STROKES = 64;
+// Points stored for a drawing, all strokes together: every annotation of an
+// application lives in one Firestore document.
+const MAX_STORED_POINTS = 1200;
+
+// The context helps whoever handles the annotation; failing to read it never
+// blocks the annotation itself.
+function safeContext(read) {
+  try {
+    return read();
+  } catch (error) {
+    console.warn("[faaaster-annotate] context skipped", error);
+    return undefined;
+  }
+}
+
+function storedStrokes(strokes) {
+  let epsilon = 1;
+  let simplified = strokes.map((stroke) => simplify(stroke, epsilon));
+  const total = () => simplified.reduce((n, stroke) => n + stroke.length, 0);
+  while (total() > MAX_STORED_POINTS && epsilon < 64) {
+    epsilon *= 2;
+    simplified = strokes.map((stroke) => simplify(stroke, epsilon));
+  }
+  return simplified;
+}
+
+// Draft of a drawing from its strokes (document coordinates). `forms` tells
+// for each stroke whether it was redrawn as an ellipse; `originals` keeps the
+// hand-drawn stroke of an ellipse, for undo.
+function drawingDraft(strokes, forms, originals) {
+  const bounds = boundsOf(strokes);
+  const root = document.documentElement;
+  const left = Math.max(0, Math.floor(bounds.left - DRAW_PADDING));
+  const top = Math.max(0, Math.floor(bounds.top - DRAW_PADDING));
+  const right = Math.min(root.scrollWidth, Math.ceil(bounds.left + bounds.width + DRAW_PADDING));
+  const bottom = Math.min(root.scrollHeight, Math.ceil(bounds.top + bounds.height + DRAW_PADDING));
+  const area = { left, top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
+  const rect = {
+    left: left - window.scrollX,
+    top: top - window.scrollY,
+    width: area.width,
+    height: area.height,
+  };
+  const start = strokes[strokes.length - 1][0];
+  const hint = { x: start.x - window.scrollX, y: start.y - window.scrollY };
+  const anchor = buildAreaAnchor(rect, "drawing", hint);
+  return {
+    kind: "drawing",
+    el: anchor.el,
+    anchor,
+    area,
+    strokes,
+    forms,
+    originals,
+    shape: {
+      w: area.width,
+      h: area.height,
+      color: PEN.color,
+      width: PEN.width,
+      strokes: storedStrokes(strokes).map((stroke) => encodePoints(stroke, left, top)),
+      forms,
+    },
+    context: safeContext(() => areaContext(anchor.el, rect)),
+  };
+}
+
+function isTextEntry(node) {
+  return (
+    node instanceof Element &&
+    !!node.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
+  );
+}
+
 // Recompute every pin position (viewport coordinates) on scroll, resize and
 // DOM mutations. Pins are rendered position:fixed so this is the single
 // source of truth for placement.
@@ -72,13 +153,18 @@ function usePositions(annotations, draft) {
       const point = resolved ? anchorPoint(resolved) : null;
       next[a.id] = point ? { ...point, legacy: resolved.legacy } : null;
     }
-    if (draft) {
+    if (draft && draft.kind === "pin") {
       const rect = draft.el.isConnected ? draft.el.getBoundingClientRect() : null;
       next.__draft = rect
         ? {
             x: rect.left + rect.width * draft.anchor.relX,
             y: rect.top + rect.height * draft.anchor.relY,
           }
+        : null;
+    } else if (draft) {
+      const { frag } = draft.anchor;
+      next.__draft = draft.el.isConnected
+        ? anchorPoint({ el: draft.el, relX: frag.x, relY: frag.y, relW: frag.w, relH: frag.h })
         : null;
     }
     setPositions(next);
@@ -127,7 +213,11 @@ export function App() {
   const [pinsVisible, setPinsVisible] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [openId, setOpenId] = useState(null);
-  const [draft, setDraft] = useState(null); // { el, anchor }
+  // { kind: "pin", el, anchor, context }
+  // | { kind: "region", el, anchor, context }
+  // | { kind: "drawing", el, anchor, context, area, strokes, forms, originals, shape }
+  const [draft, setDraft] = useState(null);
+  const [tool, setTool] = useState("pin");
   const [loginOpen, setLoginOpen] = useState(false);
   const [showIntro, setShowIntro] = useState(init.cookie.showIntro);
   // Optimistic until the upstream upload route says 404 (GCS-via-Next
@@ -156,6 +246,20 @@ export function App() {
 
   useEffect(() => {
     const onKey = (event) => {
+      // Undo the last stroke of a drawing being written (not inside a field:
+      // there ⌘Z undoes the text).
+      if (
+        draft &&
+        draft.kind === "drawing" &&
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "z" &&
+        !isTextEntry(event.composedPath()[0])
+      ) {
+        event.preventDefault();
+        undoStroke();
+        return;
+      }
       if (event.key !== "Escape") return;
       if (draft) setDraft(null);
       else if (openId) setOpenId(null);
@@ -292,18 +396,79 @@ export function App() {
     }
   };
 
+  const changeTool = (next) => {
+    setTool(next);
+    setDraft(null);
+  };
+
   const onPick = (el, x, y, anchor) => {
     if (!requireIdentity()) return;
     setOpenId(null);
-    setDraft({ el, anchor });
+    setDraft({ kind: "pin", el, anchor, context: safeContext(() => pinContext(el, x, y)) });
+  };
+
+  // `rect`: the dragged rectangle, viewport coordinates.
+  const onRegion = (rect) => {
+    if (!requireIdentity()) return;
+    setOpenId(null);
+    const anchor = buildAreaAnchor(rect, "region");
+    setDraft({
+      kind: "region",
+      el: anchor.el,
+      anchor,
+      context: safeContext(() => areaContext(anchor.el, rect)),
+    });
+  };
+
+  // `points`: one stroke, document coordinates; `original`: the hand-drawn
+  // stroke when `points` is the ellipse it was recognized as.
+  const onStroke = (points, original) => {
+    if (!requireIdentity()) return;
+    setOpenId(null);
+    setDraft((current) => {
+      const base =
+        current && current.kind === "drawing"
+          ? current
+          : { strokes: [], forms: [], originals: [] };
+      if (base.strokes.length >= MAX_STROKES) return current;
+      return drawingDraft(
+        [...base.strokes, points],
+        [...base.forms, original ? "ellipse" : "stroke"],
+        [...base.originals, original]
+      );
+    });
+  };
+
+  // First undo of an ellipse gives back the hand-drawn stroke, the next one
+  // removes it; the last stroke gone, the draft goes too.
+  const undoStroke = () => {
+    setDraft((current) => {
+      if (!current || current.kind !== "drawing") return current;
+      const i = current.strokes.length - 1;
+      if (current.originals[i]) {
+        const strokes = current.strokes.slice();
+        const forms = current.forms.slice();
+        const originals = current.originals.slice();
+        strokes[i] = originals[i];
+        forms[i] = "stroke";
+        originals[i] = null;
+        return drawingDraft(strokes, forms, originals);
+      }
+      if (i <= 0) return null;
+      return drawingDraft(
+        current.strokes.slice(0, -1),
+        current.forms.slice(0, -1),
+        current.originals.slice(0, -1)
+      );
+    });
   };
 
   // Background context screenshot: captured right after creation, uploaded,
   // then patched into the annotation through a unit upsert. Entirely best
   // effort — any failure just means no screenshot.
   const attachScreenshot = useCallback(
-    (id, pin) => {
-      captureViewport(pin)
+    (id, spec) => {
+      captureAnnotation(spec)
         .then(({ blob, width, height }) => {
           const ext = blob.type === "image/webp" ? "webp" : "jpg";
           const file = new File([blob], "capture-" + id.replace("#", "") + "." + ext, {
@@ -336,19 +501,40 @@ export function App() {
       creator: identity,
       anchor: draft.anchor,
       attachments,
+      context: draft.context,
+      shape: draft.kind === "drawing" ? draft.shape : undefined,
     });
-    // Capture l'élément + position relative AVANT de vider le draft, pour
-    // dessiner le pin dans le screenshot de contexte (capturé juste après).
-    const pin = draft.el
-      ? { el: draft.el, relX: draft.anchor.relX, relY: draft.anchor.relY }
-      : null;
+    // What to capture, read BEFORE the draft is cleared (the capture runs
+    // right after): the pin's element and point, the zone as it is now, the
+    // drawing's box and strokes.
+    let spec = { kind: "pin", el: draft.el, relX: draft.anchor.relX, relY: draft.anchor.relY };
+    if (draft.kind === "region") {
+      const box = positions.__draft && positions.__draft.box;
+      if (box) {
+        spec = {
+          kind: "region",
+          area: {
+            left: box.left + window.scrollX,
+            top: box.top + window.scrollY,
+            width: box.width,
+            height: box.height,
+          },
+        };
+      }
+    } else if (draft.kind === "drawing") {
+      spec = {
+        kind: "drawing",
+        area: draft.area,
+        drawing: { strokes: draft.strokes, color: PEN.color, width: PEN.width },
+      };
+    }
     setDraft(null);
     persist((prev) => reindex([...prev, annotation]), {
       type: "upsert",
       id: annotation.id,
     });
     setOpenId(annotation.id);
-    if (uploadsEnabled) attachScreenshot(annotation.id, pin);
+    if (uploadsEnabled) attachScreenshot(annotation.id, spec);
   };
 
   const onReply = (id, text, attachments) => {
@@ -403,7 +589,19 @@ export function App() {
     if (!annotation) return;
     const resolved = resolveAnchor(annotation);
     if (!resolved) return;
-    resolved.el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const box = anchorBox(resolved);
+    if (box && !resolved.fixed) {
+      // A zone: center it, or show its top when it is taller than the screen
+      // (its pin sits at the top-right corner).
+      const margin = 80;
+      const delta =
+        box.height < window.innerHeight - 2 * margin
+          ? box.top + box.height / 2 - window.innerHeight / 2
+          : box.top - margin;
+      window.scrollBy({ top: delta, behavior: "smooth" });
+    } else if (!box) {
+      resolved.el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
     setPinsVisible(true);
     window.setTimeout(() => setOpenId(id), 350);
   };
@@ -437,9 +635,26 @@ export function App() {
   return (
     <div class="fa-root">
       <CaptureOverlay
-        active={mode === "comment" && !draft && !loginOpen}
+        active={
+          mode === "comment" &&
+          !loginOpen &&
+          // A drawing takes more strokes while its composer is open.
+          (!draft || (tool === "draw" && draft.kind === "drawing"))
+        }
+        tool={tool}
         onPick={onPick}
+        onRegion={onRegion}
+        onStroke={onStroke}
       />
+      {pinsVisible && (
+        <ShapeLayer
+          annotations={annotations}
+          positions={positions}
+          openId={openId}
+          draft={draft}
+          draftPos={draft ? positions.__draft : null}
+        />
+      )}
       {pinsVisible && (
         <PinLayer
           annotations={annotations}
@@ -459,6 +674,8 @@ export function App() {
           onCancel={() => setDraft(null)}
           uploadsEnabled={uploadsEnabled}
           onUploadUnsupported={() => setUploadsEnabled(false)}
+          drawing={draft.kind === "drawing"}
+          onUndo={undoStroke}
         />
       )}
       {open && openPos && (
@@ -505,6 +722,8 @@ export function App() {
       <Toolbar
         mode={mode}
         onMode={changeMode}
+        tool={tool}
+        onTool={changeTool}
         pinsVisible={pinsVisible}
         onTogglePins={() => setPinsVisible(!pinsVisible)}
         sidebarOpen={sidebarOpen}

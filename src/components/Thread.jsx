@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import { STATUSES, statusInfo, config } from "../config.js";
 import { t, statusLabel } from "../lib/i18n.js";
 import { getComments, getStatus, createdAt } from "../lib/model.js";
+import { kindOf } from "../lib/anchor.js";
 import { parseUA, deviceOf } from "../lib/env.js";
 import { fullDate } from "../lib/time.js";
 import { popoverStyle } from "./popover.js";
@@ -155,7 +156,7 @@ export function Thread({
       {showInfo && <InfoPanel annotation={annotation} />}
       {screenshot && (
         <a
-          class="fa-screenshot"
+          class={"fa-screenshot" + (kindOf(annotation) === "pin" ? "" : " fa-screenshot-area")}
           href={screenshot.url}
           target="_blank"
           rel="noopener"

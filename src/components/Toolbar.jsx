@@ -6,11 +6,22 @@ import {
   IconEyeOff,
   IconList,
   IconPower,
+  IconPin,
+  IconRegion,
+  IconDraw,
 } from "./icons.jsx";
+
+const TOOLS = [
+  { value: "pin", Icon: IconPin, label: "toolPin" },
+  { value: "region", Icon: IconRegion, label: "toolRegion" },
+  { value: "draw", Icon: IconDraw, label: "toolDraw" },
+];
 
 export function Toolbar({
   mode,
   onMode,
+  tool,
+  onTool,
   pinsVisible,
   onTogglePins,
   sidebarOpen,
@@ -41,6 +52,24 @@ export function Toolbar({
           <span>{t.navigate}</span>
         </button>
       </div>
+      {mode === "comment" && (
+        <div class="fa-tools" role="radiogroup">
+          {TOOLS.map(({ value, Icon, label }) => (
+            <button
+              type="button"
+              key={value}
+              role="radio"
+              aria-checked={tool === value}
+              aria-label={t[label]}
+              class={"fa-icon-btn" + (tool === value ? " fa-active" : "")}
+              onClick={() => onTool(value)}
+              title={t[label]}
+            >
+              <Icon />
+            </button>
+          ))}
+        </div>
+      )}
       <div class="fa-toolbar-sep" />
       <button
         type="button"

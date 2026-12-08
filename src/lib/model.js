@@ -1,6 +1,8 @@
 // Annotation model helpers. The stored shape stays W3C Web Annotation
 // (recogito-compatible: body[] of TextualBody with purpose commenting/tagging)
-// so the Faaaster dashboard keeps working, but targets are now element pins.
+// so the Faaaster dashboard keeps working. Targets are element anchors: a pin
+// (point), a region (rectangle) or a drawing (freehand strokes in a box),
+// told apart by meta.kind.
 
 import { DEFAULT_STATUS } from "../config.js";
 
@@ -29,7 +31,35 @@ function textualBody(value, creator, purpose, attachments) {
   return body;
 }
 
-export function createAnnotation({ text, creator, anchor, attachments }) {
+// Selector of the anchor: "xywh=percent:x,y,w,h" in fractions (0..1) of the
+// anchor element's box — w = h = 0 for a pin (v1/v2 convention), the zone's
+// size for a region or a drawing. A reader that only knows pins reads x,y.
+function fragmentValue(anchor) {
+  const f = (n) => Math.max(0, n).toFixed(4);
+  if (anchor.frag) {
+    const { x, y, w, h } = anchor.frag;
+    return `xywh=percent:${f(x)},${f(y)},${f(w)},${f(h)}`;
+  }
+  return `xywh=percent:${f(anchor.relX)},${f(anchor.relY)},0,0`;
+}
+
+/**
+ * `anchor`: from buildAnchor (pin) or buildAreaAnchor (region, drawing).
+ * `context`: from pinContext / areaContext (lib/context.js).
+ * `shape`: drawings only — { w, h, color, width, strokes: ["x,y x,y …"],
+ * forms: ["ellipse" | "stroke"] }, points in px relative to the zone's
+ * top-left corner at creation (the zone is scaled with its element later).
+ */
+export function createAnnotation({ text, creator, anchor, attachments, context, shape }) {
+  const kind = anchor.kind || "pin";
+  const meta = {
+    kind,
+    fixed: anchor.fixed,
+    viewport: { w: window.innerWidth, h: window.innerHeight },
+    ua: navigator.userAgent,
+  };
+  if (context) meta.context = context;
+  if (shape) meta.shape = shape;
   return {
     "@context": "http://www.w3.org/ns/anno.jsonld",
     type: "Annotation",
@@ -45,7 +75,7 @@ export function createAnnotation({ text, creator, anchor, attachments }) {
         {
           type: "FragmentSelector",
           conformsTo: "http://www.w3.org/TR/media-frags/",
-          value: `xywh=percent:${anchor.relX.toFixed(4)},${anchor.relY.toFixed(4)},0,0`,
+          value: fragmentValue(anchor),
         },
         // Re-anchoring fallback when the CSS selector breaks (DOM changed):
         // resolveAnchor falls back to findByText. Standard W3C TextQuoteSelector,
@@ -55,12 +85,7 @@ export function createAnnotation({ text, creator, anchor, attachments }) {
           : []),
       ],
     },
-    meta: {
-      kind: "pin",
-      fixed: anchor.fixed,
-      viewport: { w: window.innerWidth, h: window.innerHeight },
-      ua: navigator.userAgent,
-    },
+    meta,
   };
 }
 

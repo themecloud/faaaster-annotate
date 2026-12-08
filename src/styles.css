@@ -53,6 +53,82 @@ button {
   transition: all 60ms linear;
 }
 
+.fa-capture.fa-tool-region,
+.fa-capture.fa-tool-draw {
+  touch-action: none;
+}
+
+.fa-region-live {
+  position: fixed;
+  pointer-events: none;
+  border: 2px dashed var(--fa-accent);
+  border-radius: 4px;
+  background: rgba(79, 70, 229, 0.08);
+}
+
+.fa-live-stroke {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.fa-live-stroke path {
+  fill: none;
+  stroke: var(--fa-accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- zones & drawings ---------- */
+
+.fa-shapes {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.fa-shape {
+  opacity: 0.75;
+}
+
+.fa-shape-rect {
+  fill: var(--fa-pin-color, var(--fa-accent));
+  fill-opacity: 0.05;
+  stroke: var(--fa-pin-color, var(--fa-accent));
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.fa-shape path {
+  fill: none;
+  stroke: var(--fa-pin-color, var(--fa-accent));
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fa-shape-open {
+  opacity: 1;
+}
+
+.fa-shape-open .fa-shape-rect {
+  fill-opacity: 0.1;
+}
+
+.fa-shape-done {
+  opacity: 0.4;
+}
+
+.fa-shape-draft {
+  --fa-pin-color: var(--fa-accent);
+}
+
 /* ---------- pins ---------- */
 
 .fa-pins {
@@ -582,6 +658,33 @@ button {
   box-shadow: 0 1px 4px rgba(17, 24, 39, 0.25);
 }
 
+.fa-tools {
+  display: flex;
+  gap: 2px;
+}
+
+.fa-composer-hint {
+  font-size: 12px;
+  color: var(--fa-muted);
+}
+
+.fa-kind {
+  display: inline-flex;
+  color: var(--fa-muted);
+}
+
+.fa-kind svg {
+  width: 13px;
+  height: 13px;
+}
+
+.fa-screenshot-area img {
+  max-height: 180px;
+  object-fit: contain;
+  object-position: center;
+  background: #f9fafb;
+}
+
 .fa-toolbar-sep {
   width: 1px;
   height: 22px;
@@ -991,7 +1094,18 @@ button {
   }
 
   .fa-mode-btn {
-    padding: 6px 12px;
+    padding: 6px 10px;
+  }
+
+  /* Comment mode adds the three tools: keep the bar inside a 320 px screen. */
+  .fa-toolbar {
+    gap: 3px;
+    padding: 5px;
+  }
+
+  .fa-toolbar .fa-icon-btn {
+    width: 32px;
+    height: 32px;
   }
 
   .fa-sidebar {

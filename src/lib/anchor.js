@@ -84,6 +84,7 @@ function elementText(el) {
 export function buildAnchor(el, x, y) {
   const rect = el.getBoundingClientRect();
   return {
+    kind: "pin",
     selector: buildSelector(el),
     relX: rect.width ? (x - rect.left) / rect.width : 0.5,
     relY: rect.height ? (y - rect.top) / rect.height : 0.5,
@@ -92,11 +93,93 @@ export function buildAnchor(el, x, y) {
   };
 }
 
+// Topmost page element under a viewport point, ignoring our own widget.
+export function elementAt(x, y) {
+  const stack = document.elementsFromPoint(x, y);
+  for (const el of stack) {
+    if (el.id === HOST_ID || el.closest("#" + HOST_ID)) continue;
+    if (el === document.documentElement) continue;
+    return el;
+  }
+  return null;
+}
+
+function contains(outer, inner) {
+  return (
+    outer.left <= inner.left + 1 &&
+    outer.top <= inner.top + 1 &&
+    outer.right >= inner.left + inner.width - 1 &&
+    outer.bottom >= inner.top + inner.height - 1
+  );
+}
+
+// Smallest page element whose box holds the whole viewport rect: the zone
+// then follows that element when the page reflows (responsive, content
+// above it changing height). Falls back to <body>, then <html>.
+export function containerOf(rect, hint) {
+  const inside = (x, y) => x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight;
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  let el = inside(cx, cy) ? elementAt(cx, cy) : null;
+  if (!el && hint && inside(hint.x, hint.y)) el = elementAt(hint.x, hint.y);
+  while (el && el !== document.documentElement) {
+    if (contains(el.getBoundingClientRect(), rect)) return el;
+    el = el.parentElement;
+  }
+  if (document.body && contains(document.body.getBoundingClientRect(), rect)) {
+    return document.body;
+  }
+  return document.documentElement;
+}
+
+const clamp01 = (value) => Math.max(0, Math.min(1, value));
+
+// Anchor of a rectangle (region, or the box of a drawing) given in viewport
+// coordinates: its container + the rect as fractions of the container's box.
+// `hint` (optional viewport point) helps find the container when the rect's
+// center is off screen.
+export function buildAreaAnchor(rect, kind, hint) {
+  const el = containerOf(rect, hint);
+  const box = el.getBoundingClientRect();
+  const frag = {
+    x: box.width ? clamp01((rect.left - box.left) / box.width) : 0,
+    y: box.height ? clamp01((rect.top - box.top) / box.height) : 0,
+    w: box.width ? clamp01(rect.width / box.width) : 1,
+    h: box.height ? clamp01(rect.height / box.height) : 1,
+  };
+  const generic = el === document.body || el === document.documentElement;
+  return {
+    kind,
+    el,
+    selector: buildSelector(el),
+    frag,
+    fixed: hasFixedAncestor(el),
+    // A page-wide container's text says nothing about the zone and would
+    // re-anchor it anywhere: no text fallback for those.
+    text: generic ? "" : elementText(el),
+  };
+}
+
+// "xywh=percent:x,y,w,h" — fractions (0..1) of the anchor element's box, the
+// convention of v1/v2 pins (w = h = 0 for a pin). Readers that only know pins
+// take the first two numbers: an older widget shows a zone's pin at its
+// top-left corner.
 function parseFragment(value) {
-  // "xywh=percent:relX,relY,0,0"
-  const match = /percent:([\d.]+),([\d.]+)/.exec(value || "");
+  const match = /percent:([\d.]+),([\d.]+)(?:,([\d.]+),([\d.]+))?/.exec(value || "");
   if (!match) return null;
-  return { relX: parseFloat(match[1]), relY: parseFloat(match[2]) };
+  return {
+    relX: parseFloat(match[1]),
+    relY: parseFloat(match[2]),
+    relW: match[3] ? parseFloat(match[3]) : 0,
+    relH: match[4] ? parseFloat(match[4]) : 0,
+  };
+}
+
+// region | drawing | pin (v1 annotations, pins and dashboard tasks).
+export function kindOf(annotation) {
+  const kind = annotation && annotation.meta && annotation.meta.kind;
+  if (kind === "region" || kind === "drawing") return kind;
+  return "pin";
 }
 
 function selectorsOf(annotation) {
@@ -141,7 +224,7 @@ export function resolveAnchor(annotation) {
       el = null;
     }
     if (el && rel) {
-      return { el, relX: rel.relX, relY: rel.relY, fixed: hasFixedAncestor(el), legacy: false };
+      return { el, ...rel, fixed: hasFixedAncestor(el), legacy: false };
     }
   }
 
@@ -158,6 +241,8 @@ export function resolveAnchor(annotation) {
         el,
         relX: rel ? rel.relX : 0.5,
         relY: rel ? rel.relY : 0.5,
+        relW: rel ? rel.relW : 0,
+        relH: rel ? rel.relH : 0,
         fixed: hasFixedAncestor(el),
         legacy: true,
       };
@@ -167,10 +252,26 @@ export function resolveAnchor(annotation) {
   return null;
 }
 
-// Viewport position of a resolved anchor.
+// Viewport box of a resolved zone/drawing anchor (null for a pin).
+export function anchorBox(resolved) {
+  if (!resolved.relW && !resolved.relH) return null;
+  const rect = resolved.el.getBoundingClientRect();
+  if (!rect.width && !rect.height) return null;
+  return {
+    left: rect.left + rect.width * resolved.relX,
+    top: rect.top + rect.height * resolved.relY,
+    width: rect.width * resolved.relW,
+    height: rect.height * resolved.relH,
+  };
+}
+
+// Viewport position of a resolved anchor: the pin's point, or the top-right
+// corner of a zone/drawing (where its numbered pin sits).
 export function anchorPoint(resolved) {
   const rect = resolved.el.getBoundingClientRect();
   if (!rect.width && !rect.height) return null;
+  const box = anchorBox(resolved);
+  if (box) return { x: box.left + box.width, y: box.top, box };
   return {
     x: rect.left + rect.width * resolved.relX,
     y: rect.top + rect.height * resolved.relY,

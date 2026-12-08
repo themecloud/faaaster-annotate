@@ -1,8 +1,8 @@
 # Faaaster Annotations
 
 Système d'annotation visuelle / recueil de feedback pour les sites WordPress
-hébergés sur Faaaster (type Atarim) : épingles cliquables n'importe où sur la
-page, threads de commentaires, statuts, sidebar de suivi.
+hébergés sur Faaaster (type Atarim) : épingles, zones et dessins à main levée
+n'importe où sur la page, threads de commentaires, statuts, sidebar de suivi.
 
 ## Architecture
 
@@ -12,17 +12,103 @@ page, threads de commentaires, statuts, sidebar de suivi.
   (`app.faaaster.io`).
 - **`src/`** — application front en Preact, rendue dans un Shadow DOM
   (`#faaaster-annotate-root`) pour une isolation totale du thème.
-  - `lib/anchor.js` — ancrage des épingles : sélecteur CSS robuste + offset
-    relatif (%) dans l'élément ; ré-ancrage best-effort des annotations v1
-    (recogito) via leur `TextQuoteSelector`.
+  - `lib/anchor.js` — ancrage : sélecteur CSS robuste + position relative (%)
+    dans l'élément ; une zone ou un dessin s'ancre sur le plus petit élément
+    qui le contient ; ré-ancrage best-effort des annotations v1 (recogito) via
+    leur `TextQuoteSelector`.
   - `lib/model.js` — modèle W3C Web Annotation conservé de v1 (`body[]` avec
     `purpose: commenting|tagging`) : le dashboard Next continue de fonctionner
-    sans modification. Les cibles sont désormais des pins
-    (`CssSelector` + `FragmentSelector` percent).
+    sans modification. Cibles : `CssSelector` + `FragmentSelector` percent
+    (+ `TextQuoteSelector` quand l'élément a du texte).
+  - `lib/context.js` — contexte de la note pour qui doit la retrouver dans le
+    code (personne ou agent) : `meta.context`, voir plus bas.
+  - `lib/geometry.js` — tracés à main levée : lissage, reconnaissance d'un
+    cercle tracé à la main (redessiné en ellipse), simplification,
+    encodage compact.
+  - `lib/capture.js` + `lib/render-area.js` — capture d'écran de la note.
   - `lib/api.js` — client du proxy REST ; clé de page identique à v1
     (path avec `/` → `%%`, fallback sur l'ancien format).
 - **`dist/faaaster-annotate.js`** — bundle commité, chargé par le plugin.
   Aucun tooling nécessaire côté site.
+
+**Licence.** `lib/geometry.js` et `lib/render-area.js` reprennent du code de
+WordPress Studio (Automattic), sous GPL-2.0-or-later (en-tête SPDX dans chaque
+fichier), comme le correctif html-to-image appliqué par `build.mjs`. Ce code
+reste dans ce plugin WordPress : il ne doit jamais être copié dans la console
+Next.
+
+## Outils : épingle, zone, dessin
+
+En mode « Commenter », la barre propose trois outils :
+
+- **Épingle** : survol + clic sur un élément (comportement v2).
+- **Zone** : glisser pour encadrer un rectangle (8 px minimum de côté).
+- **Dessin** : tracés à main levée, plusieurs traits par note (64 max). Un
+  cercle tracé à la main est redessiné en ellipse ; « Annuler » (bouton du
+  composer ou ⌘/Ctrl+Z hors champ de texte) rend d'abord le tracé d'origine,
+  puis retire le trait.
+
+Une zone ou un dessin s'affiche sur la page (contour à la couleur du statut),
+avec son numéro au coin haut-droit. Il suit son élément quand la page se
+réorganise : sa position est relative à l'élément d'ancrage.
+
+### Ce qui est stocké
+
+```jsonc
+{
+  "target": {
+    "source": "<url>",
+    "selector": [
+      { "type": "CssSelector", "value": "main > div.cards" },
+      // épingle : w = h = 0 ; zone/dessin : rectangle dans l'élément
+      { "type": "FragmentSelector", "conformsTo": "http://www.w3.org/TR/media-frags/",
+        "value": "xywh=percent:0.12,0.05,0.6,0.4" },
+      { "type": "TextQuoteSelector", "exact": "…" }   // absent pour body/html
+    ]
+  },
+  "meta": {
+    "kind": "pin" | "region" | "drawing",
+    "fixed": false, "viewport": { "w": 1280, "h": 800 }, "ua": "…",
+    "screenshot": { "url": "https://storage.googleapis.com/…", "w": 1200, "h": 640 },
+    "context": { … },            // voir ci-dessous
+    "shape": {                   // dessin seulement
+      "w": 412, "h": 230,        // boîte du dessin à la création : traits + 24 px de marge
+      "color": "#f43f5e", "width": 3,
+      "strokes": ["x,y x,y …"],  // entiers relatifs à la zone, un par trait
+      "forms": ["ellipse", "stroke"]
+    }
+  }
+}
+```
+
+Les tracés sont des chaînes et non des tableaux de points : Firestore refuse
+les tableaux imbriqués, et toutes les annotations d'une application tiennent
+dans **un** document Firestore (1 Mio). Chaque trait est simplifié
+(Ramer–Douglas–Peucker) pour viser 1 200 points au plus pour tout le dessin. Une note
+pèse ~1,5–2 Ko hors capture.
+
+`meta.context` (version `v: 1`, chaque champ optionnel) :
+
+| champ | contenu |
+| --- | --- |
+| `tag`, `id`, `classes` | l'élément d'ancrage (épingle : l'élément cliqué) |
+| `styles` | 12 styles calculés : color, background-color, font-size, font-weight, font-family, line-height, padding, margin, border, display, width, height |
+| `nearbyText` | ~200 caractères de texte visible (épingle : l'élément ou son ancêtre le plus proche qui en a ; zone/dessin : le texte dans la zone) |
+| `rect` | `{x,y,w,h}` en px document (épingle : l'élément ; zone/dessin : la zone) |
+| `point` | `{x,y}` en px document, épingle seulement : le point de clic |
+| `scroll`, `dpr` | défilement de la page et devicePixelRatio au moment de la note |
+| `elements` | zone/dessin : jusqu'à 6 éléments sous la zone, `[{selector, tag, classes, text}]` |
+
+La taille de la fenêtre reste dans `meta.viewport`. Les valeurs vides sont
+omises (le proxy PHP transforme un `{}` vide en `[]`).
+
+### Lecteurs qui ne connaissent pas les zones
+
+Un lecteur qui ne lit que `x,y` du `FragmentSelector` (bundle v2.0.x)
+affiche une zone ou un dessin comme une épingle au coin haut-gauche de la
+zone, sans erreur. Le dashboard et l'agent Next ignorent `meta.kind`,
+`meta.context` et `meta.shape` ; ils montrent la capture, recadrée sur la
+zone.
 
 ## Développement
 
@@ -90,11 +176,19 @@ Deux usages côté widget :
 - **Pièces jointes** (trombone dans le composer et les réponses) : référencées
   sur le commentaire (`body[i].attachments = [{url, name, type, size}]`,
   champ ignoré par le dashboard actuel).
-- **Capture de contexte** : à la création d'une annotation, la zone visible
-  est rendue via html-to-image, recadrée au viewport, encodée WebP ~800 px
-  (~20-40 Ko, fallback JPEG sur Safari), uploadée en arrière-plan puis patchée
-  dans `annotation.meta.screenshot = {url, w, h}` par un upsert unitaire.
-  Aucune latence à la création ; échec = simplement pas de capture.
+- **Capture de contexte** : à la création d'une annotation, la page est
+  rendue via html-to-image (`render-area.js` : le clone est mis en page là où
+  la page l'affiche, chaque iframe est dessinée à part), encodée en WebP
+  (fallback JPEG sur Safari), uploadée en arrière-plan puis patchée dans
+  `annotation.meta.screenshot = {url, w, h}` par un upsert unitaire.
+  - épingle : la partie visible, ~800 px de large, l'épingle dessinée dessus ;
+  - zone : le rectangle seul, jusqu'à 1 200 px sur son grand côté ;
+  - dessin : la boîte du dessin + 24 px de marge, les traits dessinés dessus.
+
+  Aucune latence à la création ; échec = simplement pas de capture (délai
+  max 15 s). html-to-image 1.11 réduit chaque `font-size` en px au clonage
+  (texte plus petit que sur la page) : `build.mjs` retire cette réduction au
+  bundling et fait échouer le build si le code a changé de forme.
 
 ## Deep links
 

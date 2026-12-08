@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { STATUSES, statusInfo } from "../config.js";
 import { t, statusLabel } from "../lib/i18n.js";
 import { getComments, getStatus, getCreator, lastActivity } from "../lib/model.js";
+import { kindOf } from "../lib/anchor.js";
 import { timeAgo } from "../lib/time.js";
 import { fetchSiteAnnotations } from "../lib/api.js";
 import {
@@ -11,12 +12,26 @@ import {
   IconChevron,
   IconExternal,
   IconSend,
+  IconRegion,
+  IconDraw,
 } from "./icons.jsx";
 import { CommentList } from "./CommentList.jsx";
 import { DeviceIcon } from "./Thread.jsx";
 
 function pagePath(urlKey) {
   return urlKey ? urlKey.replace(/%%/g, "/") : "";
+}
+
+// Small marker of a zone or a drawing (pins stay unmarked: the default).
+export function KindIcon({ annotation }) {
+  const kind = kindOf(annotation);
+  if (kind === "pin") return null;
+  const title = kind === "region" ? t.kindRegion : t.kindDrawing;
+  return (
+    <span class="fa-kind" title={title} aria-label={title}>
+      {kind === "region" ? <IconRegion /> : <IconDraw />}
+    </span>
+  );
 }
 
 // Inline reply used inside an expanded sidebar item (e.g. for annotations
@@ -215,6 +230,7 @@ export function Sidebar({
                           <IconComment /> {replies}
                         </span>
                       )}
+                      <KindIcon annotation={annotation} />
                       <DeviceIcon meta={annotation.meta} />
                       {!located && !otherPage && <IconOffscreen />}
                     </span>
@@ -249,7 +265,10 @@ export function Sidebar({
                   )}
                   {screenshot && (
                     <a
-                      class="fa-screenshot"
+                      class={
+                        "fa-screenshot" +
+                        (kindOf(annotation) === "pin" ? "" : " fa-screenshot-area")
+                      }
                       href={screenshot.url}
                       target="_blank"
                       rel="noopener"
