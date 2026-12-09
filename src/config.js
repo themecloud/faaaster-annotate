@@ -14,6 +14,8 @@ export const config = {
   restBase: (wp.restBase || "/wp-json").replace(/\/$/, ""),
   // Refresh cadence for other users' annotations (0 disables polling).
   pollInterval: typeof wp.pollInterval === "number" ? wp.pollInterval : 15000,
+  // The agent's panel: the site and Faaaster's host (lib/panel.js).
+  agent: wp.agent || null,
 };
 
 // Page key used to partition annotations server-side. Kept byte-identical to

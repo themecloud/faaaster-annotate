@@ -9,6 +9,7 @@ import {
   IconPin,
   IconRegion,
   IconDraw,
+  IconAgent,
 } from "./icons.jsx";
 
 const TOOLS = [
@@ -29,6 +30,10 @@ export function Toolbar({
   count,
   loading,
   onDisable,
+  agent = false,
+  agentOpen = false,
+  agentBusy = false,
+  onToggleAgent,
 }) {
   return (
     <div class="fa-toolbar" role="toolbar" aria-label="Faaaster annotate">
@@ -92,6 +97,17 @@ export function Toolbar({
           count > 0 && <span class="fa-badge">{count}</span>
         )}
       </button>
+      {agent && (
+        <button
+          type="button"
+          class={"fa-icon-btn" + (agentOpen ? " fa-active" : "")}
+          onClick={onToggleAgent}
+          title={t.agent}
+        >
+          <IconAgent />
+          {agentBusy && <span class="fa-badge fa-badge-loading" />}
+        </button>
+      )}
       <div class="fa-toolbar-sep" />
       <button type="button" class="fa-icon-btn fa-quit" onClick={onDisable} title={t.quit}>
         <IconPower />

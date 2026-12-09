@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { config } from "./config.js";
+import { config, PAGE_KEY } from "./config.js";
 import { readState, writeState } from "./lib/cookies.js";
 import {
   fetchAnnotations,
@@ -34,6 +34,19 @@ import { Sidebar } from "./components/Sidebar.jsx";
 import { LoginModal } from "./components/LoginModal.jsx";
 import { Intro } from "./components/Intro.jsx";
 import { OffscreenIndicators } from "./components/OffscreenIndicators.jsx";
+import {
+  AgentHighlight,
+  AgentPanel,
+  useAgentChannel,
+  useNavigationGuard,
+} from "./components/AgentPanel.jsx";
+import {
+  CAPTURE_MAX_CHARS,
+  blobToDataUrl,
+  openedFromDashboard,
+  panelRequested,
+  panelSite,
+} from "./lib/panel.js";
 
 function initialState() {
   const cookie = readState();
@@ -211,7 +224,28 @@ export function App() {
   const [mode, setMode] = useState(init.mode);
   const [identity, setIdentity] = useState(init.identity);
   const [pinsVisible, setPinsVisible] = useState(true);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  // The agent's panel: only with the marker or ?fa_panel=1 (question 15).
+  // From the dashboard's « Ouvrir sur le site », the Agent tab opens at once.
+  const agentSite = useMemo(() => (panelRequested() ? panelSite() : null), []);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => Boolean(agentSite) && openedFromDashboard()
+  );
+  const [sidebarTab, setSidebarTab] = useState(() =>
+    agentSite && openedFromDashboard() ? "agent" : "tasks"
+  );
+  // The iframe loads the first time the tab opens, and stays.
+  const [agentLoaded, setAgentLoaded] = useState(false);
+  // « Show the agent »: null | "pin" | "region"
+  const [agentPick, setAgentPick] = useState(null);
+  const [agentNotice, setAgentNotice] = useState(null);
+  const agent = useAgentChannel(agentSite);
+  useNavigationGuard(agent.busy);
+  // A member connected in the agent's panel signs with their verified
+  // identity; anyone else with the identity they declared.
+  const author = agent.identity || identity;
+  // Their notes go through the agent, which writes them under that identity.
+  const agentWriteRef = useRef(null);
+  agentWriteRef.current = agent.connected ? agent.writeAnnotation : null;
   const [openId, setOpenId] = useState(null);
   // { kind: "pin", el, anchor, context }
   // | { kind: "region", el, anchor, context }
@@ -225,6 +259,16 @@ export function App() {
   const [uploadsEnabled, setUploadsEnabled] = useState(true);
 
   const positions = usePositions(annotations, draft);
+
+  useEffect(() => {
+    if (agentSite && sidebarOpen && sidebarTab === "agent") setAgentLoaded(true);
+  }, [agentSite, sidebarOpen, sidebarTab]);
+
+  useEffect(() => {
+    if (!agentNotice) return;
+    const timer = window.setTimeout(() => setAgentNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [agentNotice]);
 
   // Keep the cookie in sync — PHP reads it to decide whether to load us.
   useEffect(() => {
@@ -261,13 +305,14 @@ export function App() {
         return;
       }
       if (event.key !== "Escape") return;
-      if (draft) setDraft(null);
+      if (agentPick) setAgentPick(null);
+      else if (draft) setDraft(null);
       else if (openId) setOpenId(null);
       else if (sidebarOpen) setSidebarOpen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [draft, openId, sidebarOpen]);
+  }, [agentPick, draft, openId, sidebarOpen]);
 
   // Local state goes through a ref so two updates in the same render cycle
   // (e.g. reply then status change) can't overwrite each other.
@@ -318,8 +363,39 @@ export function App() {
     await saveAnnotations(annotationsRef.current);
   }, [refresh]);
 
+  // The server assigns the immutable site-wide number on creation; reflect it
+  // locally (no re-save).
+  const reflectNumber = useCallback(
+    (id, number) => {
+      if (number == null) return;
+      apply((prev) =>
+        prev.map((a) => (a.id === id && a.number !== number ? { ...a, number } : a))
+      );
+    },
+    [apply]
+  );
+
   const runOp = useCallback(
     async (op) => {
+      const viaAgent = agentWriteRef.current;
+      if (viaAgent) {
+        try {
+          if (op.type === "delete") {
+            await viaAgent({ op: "delete", url: PAGE_KEY, id: op.id });
+          } else {
+            const annotation = annotationsRef.current.find((a) => a.id === op.id);
+            if (!annotation) return;
+            const result = await viaAgent({ op: "upsert", url: PAGE_KEY, annotation });
+            reflectNumber(op.id, result.number);
+          }
+          return;
+        } catch (error) {
+          console.warn(
+            "[faaaster-annotate] the agent did not write the note, the site's relay does",
+            error
+          );
+        }
+      }
       if (unitOpsRef.current) {
         try {
           if (op.type === "delete") {
@@ -329,17 +405,7 @@ export function App() {
             const annotation = annotationsRef.current.find((a) => a.id === op.id);
             if (annotation) {
               const result = await upsertAnnotation(annotation);
-              // The server assigns the immutable site-wide number on creation;
-              // reflect it locally (no re-save).
-              if (result && result.number != null) {
-                apply((prev) =>
-                  prev.map((a) =>
-                    a.id === op.id && a.number !== result.number
-                      ? { ...a, number: result.number }
-                      : a
-                  )
-                );
-              }
+              if (result) reflectNumber(op.id, result.number);
             }
           }
           return;
@@ -350,7 +416,7 @@ export function App() {
       }
       await mergeSave();
     },
-    [mergeSave]
+    [mergeSave, reflectNumber]
   );
 
   const persist = useCallback(
@@ -380,17 +446,17 @@ export function App() {
   }, [refresh]);
 
   const requireIdentity = useCallback(() => {
-    if (identity) return true;
+    if (author) return true;
     setLoginOpen(true);
     return false;
-  }, [identity]);
+  }, [author]);
 
   const changeMode = (next) => {
     setMode(next);
     setDraft(null);
     if (next === "comment") {
       setShowIntro(false);
-      if (!identity) setLoginOpen(true);
+      if (!author) setLoginOpen(true);
     } else {
       setOpenId(null);
     }
@@ -401,7 +467,50 @@ export function App() {
     setDraft(null);
   };
 
+  const startAgentPick = (kind) => {
+    setAgentPick(kind);
+    setAgentNotice(null);
+    if (!kind) return;
+    setDraft(null);
+    setOpenId(null);
+    // the sidebar covers the page on a phone
+    if (window.innerWidth < 640) setSidebarOpen(false);
+  };
+
+  // « Show the agent »: the element or the zone, its context and a cropped
+  // capture go to the agent, which joins them to the client's next message
+  // (conception du panneau, § 5). The capture is best effort.
+  const showAgent = async (spec, context) => {
+    setAgentPick(null);
+    setSidebarTab("agent");
+    setSidebarOpen(true);
+    let capture = null;
+    try {
+      const { blob } = await captureAnnotation(spec);
+      const dataUrl = await blobToDataUrl(blob);
+      if (dataUrl.length <= CAPTURE_MAX_CHARS) capture = dataUrl;
+      else console.warn("[faaaster-annotate] agent capture too large", { length: dataUrl.length });
+    } catch (error) {
+      console.warn("[faaaster-annotate] agent capture skipped", error);
+    }
+    const sent = agent.post("context", {
+      url: window.location.href,
+      title: document.title || null,
+      context: context || { v: 1 },
+      capture,
+    });
+    if (!sent) console.warn("[faaaster-annotate] the agent is not reachable");
+    setAgentNotice(sent ? t.agentContextSent : t.agentContextFailed);
+  };
+
   const onPick = (el, x, y, anchor) => {
+    if (agentPick) {
+      showAgent(
+        { kind: "pin", el, relX: anchor.relX, relY: anchor.relY },
+        safeContext(() => pinContext(el, x, y))
+      );
+      return;
+    }
     if (!requireIdentity()) return;
     setOpenId(null);
     setDraft({ kind: "pin", el, anchor, context: safeContext(() => pinContext(el, x, y)) });
@@ -409,6 +518,22 @@ export function App() {
 
   // `rect`: the dragged rectangle, viewport coordinates.
   const onRegion = (rect) => {
+    if (agentPick) {
+      const anchor = buildAreaAnchor(rect, "region");
+      showAgent(
+        {
+          kind: "region",
+          area: {
+            left: rect.left + window.scrollX,
+            top: rect.top + window.scrollY,
+            width: rect.width,
+            height: rect.height,
+          },
+        },
+        safeContext(() => areaContext(anchor.el, rect))
+      );
+      return;
+    }
     if (!requireIdentity()) return;
     setOpenId(null);
     const anchor = buildAreaAnchor(rect, "region");
@@ -495,10 +620,10 @@ export function App() {
   );
 
   const submitDraft = (text, attachments) => {
-    if (!draft || !identity) return;
+    if (!draft || !author) return;
     const annotation = createAnnotation({
       text,
-      creator: identity,
+      creator: author,
       anchor: draft.anchor,
       attachments,
       context: draft.context,
@@ -538,10 +663,10 @@ export function App() {
   };
 
   const onReply = (id, text, attachments) => {
-    if (!identity) return;
+    if (!author) return;
     persist(
       (prev) =>
-        prev.map((a) => (a.id === id ? addReply(a, text, identity, attachments) : a)),
+        prev.map((a) => (a.id === id ? addReply(a, text, author, attachments) : a)),
       { type: "upsert", id }
     );
   };
@@ -636,12 +761,13 @@ export function App() {
     <div class="fa-root">
       <CaptureOverlay
         active={
-          mode === "comment" &&
-          !loginOpen &&
-          // A drawing takes more strokes while its composer is open.
-          (!draft || (tool === "draw" && draft.kind === "drawing"))
+          Boolean(agentPick) ||
+          (mode === "comment" &&
+            !loginOpen &&
+            // A drawing takes more strokes while its composer is open.
+            (!draft || (tool === "draw" && draft.kind === "drawing")))
         }
-        tool={tool}
+        tool={agentPick || tool}
         onPick={onPick}
         onRegion={onRegion}
         onStroke={onStroke}
@@ -682,7 +808,7 @@ export function App() {
         <Thread
           annotation={open}
           pos={openPos}
-          identity={identity}
+          identity={author}
           onReply={(text, attachments) => onReply(open.id, text, attachments)}
           onStatus={(status) => onStatus(open.id, status)}
           onDelete={() => onDelete(open.id)}
@@ -694,12 +820,30 @@ export function App() {
         />
       )}
       {pinsVisible && <OffscreenIndicators positions={positions} />}
+      {agent.highlight && (
+        <AgentHighlight target={agent.highlight} onDone={agent.clearHighlight} />
+      )}
       <Sidebar
         open={sidebarOpen}
+        tab={sidebarTab}
+        onTab={setSidebarTab}
+        agentBusy={agent.busy}
+        agent={
+          agentSite ? (
+            <AgentPanel
+              site={agentSite}
+              channel={agent}
+              load={agentLoaded}
+              picking={agentPick}
+              onPick={startAgentPick}
+              notice={agentNotice}
+            />
+          ) : null
+        }
         annotations={annotations}
         positions={positions}
         activeId={openId}
-        identity={identity}
+        identity={author}
         onSelect={onSelect}
         onReply={onReply}
         onStatus={onStatus}
@@ -726,8 +870,24 @@ export function App() {
         onTool={changeTool}
         pinsVisible={pinsVisible}
         onTogglePins={() => setPinsVisible(!pinsVisible)}
-        sidebarOpen={sidebarOpen}
-        onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+        sidebarOpen={sidebarOpen && sidebarTab === "tasks"}
+        onToggleSidebar={() => {
+          if (sidebarOpen && sidebarTab === "tasks") setSidebarOpen(false);
+          else {
+            setSidebarTab("tasks");
+            setSidebarOpen(true);
+          }
+        }}
+        agent={Boolean(agentSite)}
+        agentOpen={sidebarOpen && sidebarTab === "agent"}
+        agentBusy={agent.busy}
+        onToggleAgent={() => {
+          if (sidebarOpen && sidebarTab === "agent") setSidebarOpen(false);
+          else {
+            setSidebarTab("agent");
+            setSidebarOpen(true);
+          }
+        }}
         count={annotations.length}
         loading={loading}
         onDisable={onDisable}

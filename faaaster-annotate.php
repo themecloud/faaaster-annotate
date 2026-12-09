@@ -19,7 +19,9 @@ define('FAAASTER_ANNOTATE_VERSION', '2.0.1');
 /**
  * Decide whether the widget should load for this request.
  * Same gating rules as v1: trial_bypass cookie required, "disabled" flag in
- * the faaaster-annotate cookie wins unless the request carries ?t= (share link).
+ * the faaaster-annotate cookie wins unless the request carries ?t= (share
+ * link) or ?fa_panel=1 (the dashboard's « Ouvrir sur le site », which opens
+ * the agent's panel).
  */
 function faaaster_annotate_should_load()
 {
@@ -31,7 +33,7 @@ function faaaster_annotate_should_load()
         return false;
     }
 
-    if (isset($_COOKIE['faaaster-annotate']) && !isset($_GET['t'])) {
+    if (isset($_COOKIE['faaaster-annotate']) && !isset($_GET['t']) && !isset($_GET['fa_panel'])) {
         $state = json_decode(stripslashes($_COOKIE['faaaster-annotate']));
         if ($state && !empty($state->disabled)) {
             return false;
@@ -85,7 +87,50 @@ function faaaster_annotate_enqueue()
         'annotate' => isset($_GET['annotate']) ? sanitize_text_field(wp_unslash($_GET['annotate'])) : false,
         'disabled' => false,
         'restBase' => esc_url_raw(rest_url()),
+        // The agent's panel: an iframe of Faaaster's host for this site,
+        // shown only with the marker fa_panel (src/lib/panel.js).
+        'agent' => array(
+            'host' => faaaster_annotate_host(),
+            'applicationId' => (string) APP_ID,
+            'instanceName' => (string) BRANCH,
+        ),
     ));
+}
+
+/**
+ * Small touch-ups written by the agent (conception du panneau, § 10): one
+ * Faaaster stylesheet, tracked by git with the site's files, loaded for every
+ * visitor when it exists — after the theme, independent of it and of its
+ * updates. The tag is the same for everyone: no effect on the caches.
+ */
+add_action('wp_enqueue_scripts', 'faaaster_annotate_retouches', 100);
+
+function faaaster_annotate_retouches()
+{
+    $file = WP_CONTENT_DIR . '/faaaster/retouches.css';
+    if (!is_file($file)) {
+        return;
+    }
+    wp_enqueue_style(
+        'faaaster-retouches',
+        content_url('faaaster/retouches.css'),
+        array(),
+        (string) filemtime($file)
+    );
+}
+
+/**
+ * Faaaster's host: the API behind the REST proxy, and the agent's iframe.
+ * Overridable for local/staging testing (e.g. a tunnel pointing at a local
+ * Next): define('FAAASTER_API_HOST', 'https://local.faaaster.io') in
+ * wp-config.php or manager.php. Defaults to production.
+ */
+function faaaster_annotate_host()
+{
+    if (file_exists('/app/.include/manager.php')) {
+        include_once '/app/.include/manager.php';
+    }
+    return defined('FAAASTER_API_HOST') ? rtrim(FAAASTER_API_HOST, '/') : 'https://app.faaaster.io';
 }
 
 /**
@@ -94,16 +139,10 @@ function faaaster_annotate_enqueue()
  */
 function faaaster_annotate_api_base()
 {
-    if (file_exists('/app/.include/manager.php')) {
-        include_once '/app/.include/manager.php';
-    }
+    $host = faaaster_annotate_host();
     if (!defined('APP_ID') || !defined('BRANCH') || !defined('WP_API_KEY')) {
         return null;
     }
-    // Host overridable for local/staging testing (e.g. a tunnel pointing at a
-    // local Next): define('FAAASTER_API_HOST', 'https://local.faaaster.io') in
-    // wp-config.php or manager.php. Defaults to production.
-    $host = defined('FAAASTER_API_HOST') ? rtrim(FAAASTER_API_HOST, '/') : 'https://app.faaaster.io';
     return $host . '/api/applications/' . APP_ID . '/instances/' . BRANCH . '/annotate';
 }
 

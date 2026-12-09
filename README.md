@@ -7,7 +7,8 @@ n'importe où sur la page, threads de commentaires, statuts, sidebar de suivi.
 ## Architecture
 
 - **`faaaster-annotate.php`** — plugin WordPress : gating (cookie
-  `trial_bypass`, flag `disabled`, lien de partage `?t=`), enqueue du bundle,
+  `trial_bypass`, flag `disabled`, lien de partage `?t=`, entrée du panneau
+  `?fa_panel=1`), enqueue du bundle et de `retouches.css`,
   proxy REST `annotate/v1/{annotations,proxy,users}` vers l'API Faaaster
   (`app.faaaster.io`).
 - **`src/`** — application front en Preact, rendue dans un Shadow DOM
@@ -205,6 +206,55 @@ La sidebar a un switch « Cette page / Tout le site ». Le mode site appelle
 aplati de toutes les pages, chaque annotation portant sa clé dans `url` —
 même logique que la route dashboard `/annotations` mais authentifiée par
 wpApiKey). Tant que la route répond 404, le switch est masqué.
+
+## Panneau de l'agent
+
+Conception : faaaster-doc `build/panneau-agent-sur-le-site.md`. L'agent
+Faaaster vit dans une iframe servie par Faaaster
+(`{hôte}/embed/agent?applicationId=…&instanceName=…`) : sa session, la
+conversation et les approbations y restent, hors de portée des scripts du
+site. La partie page (`components/AgentPanel.jsx`, `lib/panel.js`) n'est que
+son hôte.
+
+- **Entrée.** Le tableau de bord ouvre la page avec `?fa_panel=1` (par
+  `/_tc/trial.php` sur un site privé) : l'onglet Agent s'ouvre et l'iframe se
+  charge. `?fa_panel=1` passe outre le flag `disabled`, comme `?t=`.
+- **Marqueur.** Quand l'iframe signale `connected`, la page pose le cookie
+  `fa_panel=1` (30 jours, renouvelé à chaque connexion ; il ne contient rien)
+  et retire ce cookie sur `disconnected`. Sans marqueur ni `?fa_panel=1`, ni
+  onglet Agent ni lien de connexion. Avec le marqueur seul, l'onglet est là
+  et l'iframe se charge à sa première ouverture, puis reste montée.
+- **Canal.** `postMessage`, enveloppe
+  `{ source: "faaaster-agent-panel", version: 1, type, payload }`, origine de
+  l'hôte vérifiée, et seulement depuis l'iframe ou la fenêtre détachée.
+  Page → iframe : `context` (`url`, `title`, `context` = `pinContext` ou
+  `areaContext`, `capture` = data URL WebP ou JPEG ≤ 4 Mo), envoyé par
+  « Montrer à l'agent : un élément / une zone » ; `annotation` (ci-dessous).
+  Iframe → page : `ready`, `connected` (`identity` : nom et e-mail du compte
+  Faaaster), `disconnected`, `turn-state` (`busy`), `highlight` (`selector`
+  ou `rect` en px du document, comme `context.rect`), `preview-css` (règle
+  essayée dans cette page seule, vide = retirée), `reload`,
+  `annotation-saved`. Tout autre message est ignoré.
+- **Notes d'un membre connecté.** Tant que l'iframe est connectée, la note
+  est signée de l'identité Faaaster (pas de modale nom et e-mail) et part par
+  l'iframe (`annotation` : `requestId`, `op` upsert ou delete, `url` = clé de
+  page brute, `annotation` ou `id`), qui l'écrit par
+  `/api/agent/panel/annotation` avec sa session ; Next signe lui-même les
+  ajouts et garde les auteurs déjà enregistrés. Réponse `annotation-saved`
+  (`ok`, `number`). Refus, déconnexion ou 20 s sans réponse : la note part
+  par le relais `annotate/v1`, comme pour un relecteur. L'iframe ne se charge
+  qu'à la première ouverture de l'onglet Agent : avant, les notes passent par
+  le relais.
+- **Garde N1.** Pendant un tour (`turn-state` busy), quitter la page demande
+  confirmation : `beforeunload` et liens qui changent de page.
+- **CSP (S1, S3).** Si la CSP du site refuse l'iframe
+  (`securitypolicyviolation` sur `frame-src`), l'onglet propose d'ouvrir
+  l'agent dans une fenêtre à côté (`window.open`) ; le canal passe alors par
+  cette fenêtre.
+- **Retouches CSS.** Le plugin charge `wp-content/faaaster/retouches.css`
+  pour tous les visiteurs quand le fichier existe (après le thème).
+- **Hôte.** `https://app.faaaster.io`, ou `FAAASTER_API_HOST` (même constante
+  que le proxy REST) pour un essai local.
 
 ## Statuts
 

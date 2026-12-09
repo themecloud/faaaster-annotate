@@ -74,6 +74,10 @@ function InlineReply({ onReply }) {
 
 export function Sidebar({
   open,
+  tab = "tasks",
+  onTab,
+  agent = null,
+  agentBusy = false,
   annotations,
   positions,
   activeId,
@@ -129,11 +133,43 @@ export function Sidebar({
     counts[s.value] = source.filter((a) => getStatus(a) === s.value).length;
   }
 
+  // The Agent tab exists only with the panel's marker (question 15): `agent`
+  // is then its content, kept mounted while the annotations show.
+  const onAgent = Boolean(agent) && tab === "agent";
+
   return (
-    <aside class={"fa-sidebar" + (open ? " fa-sidebar-open" : "")}>
+    <aside
+      class={
+        "fa-sidebar" + (open ? " fa-sidebar-open" : "") + (onAgent ? " fa-sidebar-agent" : "")
+      }
+    >
       <div class="fa-sidebar-header">
-        <h2>{t.tasks}</h2>
-        {siteAvailable && (
+        {agent ? (
+          <div class="fa-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!onAgent}
+              class={onAgent ? "" : "fa-tab-active"}
+              onClick={() => onTab("tasks")}
+            >
+              {t.tasks}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={onAgent}
+              class={onAgent ? "fa-tab-active" : ""}
+              onClick={() => onTab("agent")}
+            >
+              {t.agent}
+              {agentBusy && <span class="fa-tab-busy" aria-label={t.agentBusy} />}
+            </button>
+          </div>
+        ) : (
+          <h2>{t.tasks}</h2>
+        )}
+        {siteAvailable && !onAgent && (
           <div class="fa-scope">
             <button
               type="button"
@@ -155,143 +191,148 @@ export function Sidebar({
           <IconClose />
         </button>
       </div>
-      <div class="fa-filters">
-        <button
-          type="button"
-          class={"fa-chip" + (filter === "all" ? " fa-chip-active" : "")}
-          onClick={() => setFilter("all")}
-        >
-          {t.all} <b>{counts.all}</b>
-        </button>
-        {STATUSES.map((s) => (
-          <button
-            type="button"
-            key={s.value}
-            class={"fa-chip" + (filter === s.value ? " fa-chip-active" : "")}
-            style={{ "--fa-chip-color": s.color }}
-            onClick={() => setFilter(s.value)}
-          >
-            {statusLabel(s.value)} <b>{counts[s.value]}</b>
-          </button>
-        ))}
-      </div>
-      <ul class="fa-list">
-        {filtered.length === 0 && (
-          <li class="fa-empty">{source.length === 0 ? t.empty : t.emptyFiltered}</li>
-        )}
-        {filtered.map((annotation) => {
-          const comments = getComments(annotation);
-          const replies = Math.max(0, comments.length - 1);
-          const status = statusInfo(getStatus(annotation));
-          const otherPage = isSite && annotation.url && pagePath(annotation.url) !== window.location.pathname;
-          const located = !otherPage && !!positions[annotation.id];
-          const expanded = expandedId === annotation.id;
-          const screenshot = annotation.meta && annotation.meta.screenshot;
-          return (
-            <li key={annotation.id} class={expanded ? "fa-expanded" : ""}>
-              <div
-                class={
-                  "fa-item" +
-                  (annotation.id === activeId ? " fa-item-active" : "") +
-                  (located || otherPage ? "" : " fa-item-unlocated")
-                }
+      {agent && <div class={"fa-agent" + (onAgent ? "" : " fa-agent-hidden")}>{agent}</div>}
+      {!onAgent && (
+        <>
+          <div class="fa-filters">
+            <button
+              type="button"
+              class={"fa-chip" + (filter === "all" ? " fa-chip-active" : "")}
+              onClick={() => setFilter("all")}
+            >
+              {t.all} <b>{counts.all}</b>
+            </button>
+            {STATUSES.map((s) => (
+              <button
+                type="button"
+                key={s.value}
+                class={"fa-chip" + (filter === s.value ? " fa-chip-active" : "")}
+                style={{ "--fa-chip-color": s.color }}
+                onClick={() => setFilter(s.value)}
               >
-                <button
-                  type="button"
-                  class="fa-item-main"
-                  title={located || otherPage ? "" : t.notLocated}
-                  onClick={() => {
-                    if (otherPage) {
-                      window.location.href =
-                        pagePath(annotation.url) + "#fa=" + encodeURIComponent(annotation.id);
-                    } else if (located) {
-                      onSelect(annotation.id);
-                    } else {
-                      setExpandedId(expanded ? null : annotation.id);
+                {statusLabel(s.value)} <b>{counts[s.value]}</b>
+              </button>
+            ))}
+          </div>
+          <ul class="fa-list">
+            {filtered.length === 0 && (
+              <li class="fa-empty">{source.length === 0 ? t.empty : t.emptyFiltered}</li>
+            )}
+            {filtered.map((annotation) => {
+              const comments = getComments(annotation);
+              const replies = Math.max(0, comments.length - 1);
+              const status = statusInfo(getStatus(annotation));
+              const otherPage = isSite && annotation.url && pagePath(annotation.url) !== window.location.pathname;
+              const located = !otherPage && !!positions[annotation.id];
+              const expanded = expandedId === annotation.id;
+              const screenshot = annotation.meta && annotation.meta.screenshot;
+              return (
+                <li key={annotation.id} class={expanded ? "fa-expanded" : ""}>
+                  <div
+                    class={
+                      "fa-item" +
+                      (annotation.id === activeId ? " fa-item-active" : "") +
+                      (located || otherPage ? "" : " fa-item-unlocated")
                     }
-                  }}
-                >
-                  <span class="fa-item-pin" style={{ "--fa-pin-color": status.color }}>
-                    {annotation.number ?? annotation.index}
-                  </span>
-                  <span class="fa-item-body">
-                    <span class="fa-item-text">{(comments[0] || {}).value || ""}</span>
-                    {otherPage && (
-                      <span class="fa-item-page">
-                        <IconExternal /> {pagePath(annotation.url) || "/"}
+                  >
+                    <button
+                      type="button"
+                      class="fa-item-main"
+                      title={located || otherPage ? "" : t.notLocated}
+                      onClick={() => {
+                        if (otherPage) {
+                          window.location.href =
+                            pagePath(annotation.url) + "#fa=" + encodeURIComponent(annotation.id);
+                        } else if (located) {
+                          onSelect(annotation.id);
+                        } else {
+                          setExpandedId(expanded ? null : annotation.id);
+                        }
+                      }}
+                    >
+                      <span class="fa-item-pin" style={{ "--fa-pin-color": status.color }}>
+                        {annotation.number ?? annotation.index}
                       </span>
-                    )}
-                    <span class="fa-item-meta">
-                      <b>{getCreator(annotation).name}</b>
-                      <span>·</span>
-                      <time>{timeAgo(lastActivity(annotation))}</time>
-                      {replies > 0 && (
-                        <span class="fa-item-replies">
-                          <IconComment /> {replies}
+                      <span class="fa-item-body">
+                        <span class="fa-item-text">{(comments[0] || {}).value || ""}</span>
+                        {otherPage && (
+                          <span class="fa-item-page">
+                            <IconExternal /> {pagePath(annotation.url) || "/"}
+                          </span>
+                        )}
+                        <span class="fa-item-meta">
+                          <b>{getCreator(annotation).name}</b>
+                          <span>·</span>
+                          <time>{timeAgo(lastActivity(annotation))}</time>
+                          {replies > 0 && (
+                            <span class="fa-item-replies">
+                              <IconComment /> {replies}
+                            </span>
+                          )}
+                          <KindIcon annotation={annotation} />
+                          <DeviceIcon meta={annotation.meta} />
+                          {!located && !otherPage && <IconOffscreen />}
                         </span>
+                      </span>
+                      <span class="fa-item-status" style={{ "--fa-chip-color": status.color }}>
+                        {statusLabel(status.value)}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      class={"fa-item-chevron" + (expanded ? " fa-open" : "")}
+                      onClick={() => setExpandedId(expanded ? null : annotation.id)}
+                      title={expanded ? "−" : "+"}
+                    >
+                      <IconChevron />
+                    </button>
+                  </div>
+                  {expanded && (
+                    <div class="fa-item-detail">
+                      {!otherPage && (
+                        <select
+                          class="fa-status-select"
+                          value={status.value}
+                          onChange={(event) => onStatus(annotation.id, event.target.value)}
+                        >
+                          {STATUSES.map((s) => (
+                            <option key={s.value} value={s.value}>
+                              {statusLabel(s.value)}
+                            </option>
+                          ))}
+                        </select>
                       )}
-                      <KindIcon annotation={annotation} />
-                      <DeviceIcon meta={annotation.meta} />
-                      {!located && !otherPage && <IconOffscreen />}
-                    </span>
-                  </span>
-                  <span class="fa-item-status" style={{ "--fa-chip-color": status.color }}>
-                    {statusLabel(status.value)}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  class={"fa-item-chevron" + (expanded ? " fa-open" : "")}
-                  onClick={() => setExpandedId(expanded ? null : annotation.id)}
-                  title={expanded ? "−" : "+"}
-                >
-                  <IconChevron />
-                </button>
-              </div>
-              {expanded && (
-                <div class="fa-item-detail">
-                  {!otherPage && (
-                    <select
-                      class="fa-status-select"
-                      value={status.value}
-                      onChange={(event) => onStatus(annotation.id, event.target.value)}
-                    >
-                      {STATUSES.map((s) => (
-                        <option key={s.value} value={s.value}>
-                          {statusLabel(s.value)}
-                        </option>
-                      ))}
-                    </select>
+                      {screenshot && (
+                        <a
+                          class={
+                            "fa-screenshot" +
+                            (kindOf(annotation) === "pin" ? "" : " fa-screenshot-area")
+                          }
+                          href={screenshot.url}
+                          target="_blank"
+                          rel="noopener"
+                          title={t.screenshot}
+                        >
+                          <img src={screenshot.url} alt={t.screenshot} loading="lazy" />
+                        </a>
+                      )}
+                      <CommentList
+                        comments={comments}
+                        identity={otherPage ? null : identity}
+                        onEdit={(key, value) => onEditComment(annotation.id, key, value)}
+                        onDeleteComment={(key) => onDeleteComment(annotation.id, key)}
+                      />
+                      {!otherPage && (
+                        <InlineReply onReply={(text) => onReply(annotation.id, text, [])} />
+                      )}
+                    </div>
                   )}
-                  {screenshot && (
-                    <a
-                      class={
-                        "fa-screenshot" +
-                        (kindOf(annotation) === "pin" ? "" : " fa-screenshot-area")
-                      }
-                      href={screenshot.url}
-                      target="_blank"
-                      rel="noopener"
-                      title={t.screenshot}
-                    >
-                      <img src={screenshot.url} alt={t.screenshot} loading="lazy" />
-                    </a>
-                  )}
-                  <CommentList
-                    comments={comments}
-                    identity={otherPage ? null : identity}
-                    onEdit={(key, value) => onEditComment(annotation.id, key, value)}
-                    onDeleteComment={(key) => onDeleteComment(annotation.id, key)}
-                  />
-                  {!otherPage && (
-                    <InlineReply onReply={(text) => onReply(annotation.id, text, [])} />
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
     </aside>
   );
 }
