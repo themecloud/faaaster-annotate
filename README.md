@@ -28,7 +28,12 @@ n'importe où sur la page, threads de commentaires, statuts, sidebar de suivi.
     encodage compact.
   - `lib/capture.js` + `lib/render-area.js` — capture d'écran de la note.
   - `lib/api.js` — client du proxy REST ; clé de page identique à v1
-    (path avec `/` → `%%`, fallback sur l'ancien format).
+    (path avec `/` → `%%`, fallback sur l'ancien format). Le relais la
+    décode comme PHP puis la nettoie avec `sanitize_text_field` ; quand
+    ce nettoyage la vide (segment comme `/about/` ou `/cafe/`, que PHP
+    décode en UTF-8 invalide), il garde la clé brute
+    (`faaaster_annotate_page_key`, reproduite par Next dans
+    `relayPageKey`).
 - **`dist/faaaster-annotate.js`** — bundle commité, chargé par le plugin.
   Aucun tooling nécessaire côté site.
 

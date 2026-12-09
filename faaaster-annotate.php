@@ -146,6 +146,38 @@ function faaaster_annotate_api_base()
     return $host . '/api/applications/' . APP_ID . '/instances/' . BRANCH . '/annotate';
 }
 
+/**
+ * The page key a request names (?url=): the widget's PAGE_KEY, the page's
+ * path with each "/" written "%%", sent without encoding.
+ *
+ * PHP decodes the query string and sanitize_text_field cleans the result:
+ * every key stored so far was made that way, so it stays the key. But a path
+ * segment that starts with two hex characters, the first one from 8 to f
+ * (/about/, /cafe/, /faq/), decodes to invalid UTF-8, which the cleaning
+ * empties: the page had no key and its notes were lost. Such a page takes the
+ * raw key instead. A cleaned key never holds "%" and two hex digits (the
+ * cleaning removes them) and the raw key does, so they never collide.
+ * Next reproduces this function (relayPageKey, lib/services/agent/panel/
+ * annotation.ts): change both together.
+ */
+function faaaster_annotate_page_key(WP_REST_Request $request)
+{
+    $key = sanitize_text_field($request->get_param('url'));
+    if ($key !== '') {
+        return $key;
+    }
+    $query = isset($_SERVER['QUERY_STRING']) ? (string) $_SERVER['QUERY_STRING'] : '';
+    // the last one, as PHP reads it
+    if (!preg_match_all('/(?:^|&)url=([^&]*)/', $query, $matches)) {
+        return '';
+    }
+    $raw = end($matches[1]);
+    if (!preg_match('/^[A-Za-z0-9%._~!$()*+,;=:@|-]{1,2000}$/', $raw) || !preg_match('/%[a-f0-9]{2}/i', $raw)) {
+        return '';
+    }
+    return $raw;
+}
+
 function faaaster_annotate_fetch(WP_REST_Request $request)
 {
     $base = faaaster_annotate_api_base();
@@ -172,10 +204,10 @@ function faaaster_annotate_fetch(WP_REST_Request $request)
         );
     }
 
-    // Page key: raw "%%"-encoded path, forwarded as-is (backend partitions on it).
-    $url = sanitize_text_field($request->get_param('url'));
+    // Page key (backend partitions on it), encoded so that Next reads it as is.
+    $url = faaaster_annotate_page_key($request);
 
-    $response = wp_remote_get($base . '?url=' . $url, array(
+    $response = wp_remote_get($base . '?url=' . rawurlencode($url), array(
         'headers' => array(
             'Authorization' => 'Bearer ' . WP_API_KEY,
         ),
@@ -196,7 +228,7 @@ function faaaster_annotate_save(WP_REST_Request $request)
         return new WP_Error('not_configured', 'Faaaster API constants missing', array('status' => 500));
     }
 
-    $url = sanitize_text_field($request->get_param('url'));
+    $url = faaaster_annotate_page_key($request);
 
     $response = wp_remote_post($base, array(
         'body' => json_encode(array(
@@ -231,7 +263,7 @@ function faaaster_annotate_upsert(WP_REST_Request $request)
 
     $response = wp_remote_post($base . '/annotation', array(
         'body' => json_encode(array(
-            'url' => sanitize_text_field($request->get_param('url')),
+            'url' => faaaster_annotate_page_key($request),
             'annotation' => $request->get_json_params(),
         )),
         'headers' => array(
@@ -261,7 +293,7 @@ function faaaster_annotate_remove(WP_REST_Request $request)
     $response = wp_remote_request($base . '/annotation', array(
         'method' => 'DELETE',
         'body' => json_encode(array(
-            'url' => sanitize_text_field($request->get_param('url')),
+            'url' => faaaster_annotate_page_key($request),
             'id' => sanitize_text_field($request->get_param('id')),
         )),
         'headers' => array(
@@ -330,7 +362,7 @@ function faaaster_annotate_upload(WP_REST_Request $request)
         'headers' => array(
             'Content-Type' => $mime,
             'X-File-Name' => sanitize_file_name($file['name']),
-            'X-Page-Url' => sanitize_text_field($request->get_param('url')),
+            'X-Page-Url' => faaaster_annotate_page_key($request),
             'Authorization' => 'Bearer ' . WP_API_KEY,
         ),
     ));
