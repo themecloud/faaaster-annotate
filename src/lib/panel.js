@@ -41,6 +41,7 @@ const PANEL_TYPES = new Set([
   "preview-css",
   "reload",
   "annotation-saved",
+  "close",
 ]);
 
 function plainObject(value) {
@@ -101,9 +102,12 @@ export function clearMarker() {
 }
 
 export function embedUrl(site) {
+  // `close`: the sidebar draws no header over the frame, so the frame draws
+  // the close button and asks the page to close the sidebar (`close`).
   const query = new URLSearchParams({
     applicationId: site.applicationId,
     instanceName: site.instanceName,
+    close: "1",
   });
   return site.origin + "/embed/agent?" + query.toString();
 }

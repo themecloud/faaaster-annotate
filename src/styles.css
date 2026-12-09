@@ -11,14 +11,24 @@
     "Helvetica Neue", Arial, sans-serif;
   font-size: 14px;
   line-height: 1.45;
-  color: #1f2330;
-  --fa-accent: #4f46e5;
-  --fa-accent-dark: #4338ca;
+  color: #0f1722;
+  /* Faaaster's design system (« Calm Grid »): navy + teal, flat greys */
+  --fa-text: #0f1722;
+  --fa-text-2: #46525f;
+  --fa-muted: #7e8995;
+  --fa-accent: #00458b;
+  --fa-accent-dark: #005cb3;
+  --fa-accent-soft: #e7f0f9;
+  --fa-teal: #3fd2c7;
+  --fa-teal-deep: #14a89c;
   --fa-surface: #ffffff;
-  --fa-border: #e5e7eb;
-  --fa-muted: #6b7280;
-  --fa-shadow: 0 10px 30px rgba(17, 24, 39, 0.18), 0 2px 8px rgba(17, 24, 39, 0.1);
-  --fa-radius: 12px;
+  --fa-surface-2: #f4f6f9;
+  --fa-surface-3: #e9edf2;
+  --fa-border: #dee3ea;
+  --fa-border-strong: #c3cbd6;
+  --fa-hairline: #ebeef3;
+  --fa-shadow: 0 4px 16px rgba(15, 23, 34, 0.1), 0 1px 2px rgba(15, 23, 34, 0.05);
+  --fa-radius: 10px;
 }
 
 * {
@@ -49,7 +59,7 @@ button {
   pointer-events: none;
   border: 2px solid var(--fa-accent);
   border-radius: 4px;
-  background: rgba(79, 70, 229, 0.08);
+  background: rgba(0, 69, 139, 0.08);
   transition: all 60ms linear;
 }
 
@@ -63,7 +73,7 @@ button {
   pointer-events: none;
   border: 2px dashed var(--fa-accent);
   border-radius: 4px;
-  background: rgba(79, 70, 229, 0.08);
+  background: rgba(0, 69, 139, 0.08);
 }
 
 .fa-live-stroke {
@@ -268,7 +278,7 @@ button {
 }
 
 .fa-btn-ghost:hover {
-  background: #f3f4f6;
+  background: var(--fa-surface-2);
 }
 
 .fa-btn-round {
@@ -298,7 +308,7 @@ button {
   padding: 3px 6px;
   font-size: 12px;
   color: var(--fa-muted);
-  background: #f9fafb;
+  background: var(--fa-surface-2);
 }
 
 .fa-attach-chip img {
@@ -314,7 +324,7 @@ button {
 }
 
 .fa-attach-chip button:hover {
-  color: #ef4444;
+  color: #d63125;
 }
 
 .fa-attach-chip button svg {
@@ -365,7 +375,7 @@ button {
   border: 1px solid var(--fa-border);
   border-radius: 8px;
   padding: 4px 8px;
-  background: #f9fafb;
+  background: var(--fa-surface-2);
 }
 
 .fa-attach-file:hover {
@@ -456,7 +466,7 @@ button {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: #eef2ff;
+  background: var(--fa-accent-soft);
   color: var(--fa-accent);
   font-size: 11px;
   font-weight: 700;
@@ -490,7 +500,7 @@ button {
   white-space: pre-wrap;
   word-wrap: break-word;
   font-size: 13px;
-  color: #374151;
+  color: var(--fa-text-2);
 }
 
 .fa-thread-reply {
@@ -510,7 +520,7 @@ button {
   gap: 8px;
   font-size: 12px;
   color: var(--fa-muted);
-  background: #f9fafb;
+  background: var(--fa-surface-2);
   border: 1px solid var(--fa-border);
   border-radius: 8px;
   padding: 6px 8px;
@@ -523,7 +533,7 @@ button {
 }
 
 .fa-copied {
-  color: #10b981 !important;
+  color: #14a89c !important;
 }
 
 .fa-comment-tools {
@@ -545,7 +555,7 @@ button {
 
 .fa-comment-tools button:hover {
   color: var(--fa-accent);
-  background: #eef2ff;
+  background: var(--fa-accent-soft);
 }
 
 .fa-comment-edit {
@@ -574,7 +584,7 @@ button {
 }
 
 .fa-comment-edit-actions button:hover {
-  background: #f3f4f6;
+  background: var(--fa-surface-2);
 }
 
 .fa-comment-edit-actions .fa-edit-save {
@@ -606,7 +616,7 @@ button {
 }
 
 .fa-offscreen:hover {
-  background: #eef2ff;
+  background: var(--fa-accent-soft);
 }
 
 .fa-offscreen-top {
@@ -636,7 +646,7 @@ button {
 
 .fa-toolbar-modes {
   display: flex;
-  background: #f3f4f6;
+  background: var(--fa-surface-2);
   border-radius: 999px;
   padding: 3px;
 }
@@ -682,7 +692,7 @@ button {
   max-height: 180px;
   object-fit: contain;
   object-position: center;
-  background: #f9fafb;
+  background: var(--fa-surface-2);
 }
 
 .fa-toolbar-sep {
@@ -703,13 +713,13 @@ button {
 }
 
 .fa-icon-btn:hover {
-  background: #f3f4f6;
-  color: #1f2330;
+  background: var(--fa-surface-2);
+  color: var(--fa-text);
 }
 
 .fa-icon-btn.fa-active {
   color: var(--fa-accent);
-  background: #eef2ff;
+  background: var(--fa-accent-soft);
 }
 
 .fa-icon-btn.fa-small {
@@ -718,8 +728,8 @@ button {
 }
 
 .fa-quit:hover {
-  color: #ef4444;
-  background: #fef2f2;
+  color: #d63125;
+  background: #fcefee;
 }
 
 .fa-badge {
@@ -761,10 +771,11 @@ button {
   top: 0;
   right: 0;
   bottom: 0;
-  width: 340px;
+  width: 400px;
   max-width: 100vw;
   background: var(--fa-surface);
-  box-shadow: var(--fa-shadow);
+  border-left: 1px solid var(--fa-border);
+  box-shadow: -8px 0 24px rgba(15, 23, 34, 0.08);
   display: flex;
   flex-direction: column;
   transform: translateX(105%);
@@ -775,47 +786,119 @@ button {
   transform: none;
 }
 
+/* The same height and title as the agent frame's header (.agent-embed-h). */
 .fa-sidebar-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 16px;
-  border-bottom: 1px solid var(--fa-border);
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 6px 0 16px;
+  border-bottom: 1px solid var(--fa-hairline);
 }
 
 .fa-sidebar-header h2 {
-  font-size: 16px;
-  font-weight: 700;
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
 }
 
+/* Segmented control, as the dashboard's `.seg`. */
+.fa-seg {
+  display: inline-flex;
+  gap: 1px;
+  padding: 2px;
+  background: var(--fa-surface);
+  border: 1px solid var(--fa-border);
+  border-radius: 8px;
+}
+
+.fa-seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fa-text-2);
+  white-space: nowrap;
+}
+
+.fa-seg button:hover {
+  color: var(--fa-text);
+}
+
+.fa-seg .fa-seg-active {
+  background: var(--fa-surface-3);
+  color: var(--fa-text);
+  font-weight: 600;
+}
+
+/* One row that scrolls sideways; the right edge fades out, and the padding
+   lets the last chip clear the fade once scrolled to the end. */
 .fa-filters {
   display: flex;
-  flex-wrap: wrap;
   gap: 6px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--fa-border);
+  padding: 10px 32px 12px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+
+.fa-filters::-webkit-scrollbar {
+  display: none;
+}
+
+/* the line under the filters: on the list, out of the fade */
+.fa-filters + .fa-list {
+  border-top: 1px solid var(--fa-hairline);
 }
 
 .fa-chip {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   border: 1px solid var(--fa-border);
   border-radius: 999px;
-  padding: 4px 10px;
+  padding: 3px 10px;
+  background: var(--fa-surface);
   font-size: 12px;
-  font-weight: 600;
-  color: var(--fa-muted);
+  font-weight: 550;
+  color: var(--fa-text-2);
+  white-space: nowrap;
+}
+
+.fa-chip:hover {
+  border-color: var(--fa-border-strong);
+  color: var(--fa-text);
 }
 
 .fa-chip b {
-  color: var(--fa-chip-color, var(--fa-accent));
+  font-weight: 600;
+  color: var(--fa-muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.fa-chip-active {
-  border-color: var(--fa-chip-color, var(--fa-accent));
-  color: var(--fa-chip-color, var(--fa-accent));
-  background: color-mix(in srgb, var(--fa-chip-color, var(--fa-accent)) 8%, white);
+.fa-chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fa-chip-color, var(--fa-accent));
+}
+
+.fa-chip-active,
+.fa-chip-active:hover {
+  border-color: var(--fa-surface-3);
+  background: var(--fa-surface-3);
+  color: var(--fa-text);
+}
+
+.fa-chip-active b {
+  color: var(--fa-text-2);
 }
 
 .fa-list {
@@ -825,7 +908,9 @@ button {
 }
 
 .fa-empty {
-  padding: 24px 16px;
+  padding: 48px 24px;
+  font-size: 13px;
+  line-height: 1.5;
   color: var(--fa-muted);
   text-align: center;
 }
@@ -833,7 +918,7 @@ button {
 .fa-item {
   display: flex;
   align-items: stretch;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--fa-hairline);
 }
 
 .fa-item-main {
@@ -871,8 +956,8 @@ button {
   flex-direction: column;
   gap: 10px;
   padding: 0 16px 14px;
-  border-bottom: 1px solid #f3f4f6;
-  background: #fcfcfd;
+  border-bottom: 1px solid var(--fa-hairline);
+  background: var(--fa-surface-2);
 }
 
 .fa-item-detail .fa-thread-comments {
@@ -890,61 +975,18 @@ button {
   white-space: nowrap;
 }
 
+/* The scope, in the header: smaller than the title, beside the close. */
 .fa-scope {
-  display: flex;
-  background: #f3f4f6;
-  border-radius: 999px;
-  padding: 2px;
-  font-size: 11px;
+  flex: none;
 }
 
 .fa-scope button {
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-weight: 600;
-  color: var(--fa-muted);
-}
-
-.fa-scope .fa-scope-active {
-  background: #fff;
-  color: var(--fa-accent);
-  box-shadow: 0 1px 3px rgba(17, 24, 39, 0.15);
+  padding: 3px 9px;
+  border-radius: 5px;
+  font-size: 12px;
 }
 
 /* ---------- agent panel ---------- */
-
-.fa-sidebar-agent {
-  width: 420px;
-}
-
-.fa-tabs {
-  display: flex;
-  gap: 4px;
-}
-
-.fa-tabs button {
-  padding: 6px 10px;
-  border-radius: 8px;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--fa-muted);
-}
-
-.fa-tabs .fa-tab-active {
-  color: #1f2330;
-  background: #f3f4f6;
-}
-
-.fa-tab-busy {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-left: 6px;
-  vertical-align: middle;
-  border-radius: 50%;
-  background: var(--fa-accent);
-  animation: fa-pulse 1s infinite alternate;
-}
 
 .fa-agent,
 .fa-agent-body {
@@ -958,15 +1000,24 @@ button {
   display: none;
 }
 
+/* Under the frame's composer, as its toolbar: no line between them. */
+.fa-agent-foot {
+  flex: none;
+  padding: 0 12px 12px;
+}
+
 .fa-agent-show {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--fa-border);
+  padding: 0 4px;
   font-size: 12px;
-  color: var(--fa-muted);
+  color: var(--fa-text-2);
+}
+
+.fa-agent-show > span {
+  margin-right: 2px;
 }
 
 .fa-agent-show svg {
@@ -975,11 +1026,12 @@ button {
 }
 
 .fa-agent-note {
-  padding: 8px 16px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
   font-size: 12px;
-  color: var(--fa-muted);
-  background: #f9fafb;
-  border-bottom: 1px solid var(--fa-border);
+  color: var(--fa-text-2);
+  background: var(--fa-accent-soft);
 }
 
 .fa-agent-frame {
@@ -1016,11 +1068,11 @@ button {
 }
 
 .fa-item:hover {
-  background: #f9fafb;
+  background: var(--fa-surface-2);
 }
 
 .fa-item-active {
-  background: #eef2ff;
+  background: var(--fa-accent-soft);
 }
 
 .fa-item-unlocated {
@@ -1091,6 +1143,16 @@ button {
   margin-top: 2px;
 }
 
+/* With the sidebar open, the toolbar and the intro centre on the part of the
+   page left visible: never over the sidebar, where they would cover the
+   agent's frame (its approvals check that nothing covers them). */
+@media (min-width: 640px) {
+  .fa-root-sidebar .fa-toolbar,
+  .fa-root-sidebar .fa-intro {
+    left: calc((100% - 400px) / 2);
+  }
+}
+
 /* ---------- modal ---------- */
 
 .fa-modal-backdrop {
@@ -1146,7 +1208,7 @@ button {
 }
 
 .fa-error {
-  color: #ef4444;
+  color: #d63125;
   font-size: 12px;
 }
 
@@ -1174,7 +1236,7 @@ button {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: #eef2ff;
+  background: var(--fa-accent-soft);
   color: var(--fa-accent);
   display: flex;
   align-items: center;

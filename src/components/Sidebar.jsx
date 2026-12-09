@@ -75,9 +75,8 @@ function InlineReply({ onReply }) {
 export function Sidebar({
   open,
   tab = "tasks",
-  onTab,
   agent = null,
-  agentBusy = false,
+  agentFramed = false,
   annotations,
   positions,
   activeId,
@@ -133,8 +132,9 @@ export function Sidebar({
     counts[s.value] = source.filter((a) => getStatus(a) === s.value).length;
   }
 
-  // The Agent tab exists only with the panel's marker (question 15): `agent`
-  // is then its content, kept mounted while the annotations show.
+  // The Agent view exists only with the panel's marker (question 15): `agent`
+  // is then its content, kept mounted while the annotations show. The toolbar
+  // picks the view; the agent's frame draws its own header (and close button).
   const onAgent = Boolean(agent) && tab === "agent";
 
   return (
@@ -143,54 +143,40 @@ export function Sidebar({
         "fa-sidebar" + (open ? " fa-sidebar-open" : "") + (onAgent ? " fa-sidebar-agent" : "")
       }
     >
-      <div class="fa-sidebar-header">
-        {agent ? (
-          <div class="fa-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!onAgent}
-              class={onAgent ? "" : "fa-tab-active"}
-              onClick={() => onTab("tasks")}
-            >
-              {t.tasks}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={onAgent}
-              class={onAgent ? "fa-tab-active" : ""}
-              onClick={() => onTab("agent")}
-            >
-              {t.agent}
-              {agentBusy && <span class="fa-tab-busy" aria-label={t.agentBusy} />}
-            </button>
-          </div>
-        ) : (
-          <h2>{t.tasks}</h2>
-        )}
-        {siteAvailable && !onAgent && (
-          <div class="fa-scope">
-            <button
-              type="button"
-              class={scope === "page" ? "fa-scope-active" : ""}
-              onClick={() => setScope("page")}
-            >
-              {t.thisPage}
-            </button>
-            <button
-              type="button"
-              class={scope === "site" ? "fa-scope-active" : ""}
-              onClick={() => setScope("site")}
-            >
-              {t.wholeSite}
-            </button>
-          </div>
-        )}
-        <button type="button" class="fa-icon-btn fa-small" onClick={onClose}>
-          <IconClose />
-        </button>
-      </div>
+      {!(onAgent && agentFramed) && (
+        <div class="fa-sidebar-header">
+          <h2>{onAgent ? t.agent : t.tasks}</h2>
+          {!onAgent && siteAvailable && (
+            <div class="fa-seg fa-scope">
+              <button
+                type="button"
+                class={scope === "page" ? "fa-seg-active" : ""}
+                aria-pressed={scope === "page"}
+                onClick={() => setScope("page")}
+              >
+                {t.thisPage}
+              </button>
+              <button
+                type="button"
+                class={scope === "site" ? "fa-seg-active" : ""}
+                aria-pressed={scope === "site"}
+                onClick={() => setScope("site")}
+              >
+                {t.wholeSite}
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            class="fa-icon-btn fa-small"
+            onClick={onClose}
+            title={t.close}
+            aria-label={t.close}
+          >
+            <IconClose />
+          </button>
+        </div>
+      )}
       {agent && <div class={"fa-agent" + (onAgent ? "" : " fa-agent-hidden")}>{agent}</div>}
       {!onAgent && (
         <>
@@ -210,6 +196,7 @@ export function Sidebar({
                 style={{ "--fa-chip-color": s.color }}
                 onClick={() => setFilter(s.value)}
               >
+                <span class="fa-chip-dot" />
                 {statusLabel(s.value)} <b>{counts[s.value]}</b>
               </button>
             ))}

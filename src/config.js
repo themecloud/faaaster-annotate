@@ -31,10 +31,10 @@ export const LEGACY_PAGE_KEY = (window.location.host + window.location.pathname)
 // Stored status vocabulary — same values as v1 tags so the Faaaster dashboard
 // keeps rendering them without changes.
 export const STATUSES = [
-  { value: "Nouveau", key: "new", color: "#f43f5e" },
-  { value: "En cours", key: "progress", color: "#3b82f6" },
-  { value: "À valider", key: "review", color: "#f59e0b" },
-  { value: "Validé", key: "done", color: "#10b981" },
+  { value: "Nouveau", key: "new", color: "#d63125" },
+  { value: "En cours", key: "progress", color: "#0b6bcb" },
+  { value: "À valider", key: "review", color: "#d9820b" },
+  { value: "Validé", key: "done", color: "#14a89c" },
 ];
 
 export const DEFAULT_STATUS = "Nouveau";

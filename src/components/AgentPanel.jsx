@@ -35,8 +35,10 @@ function blocksFrame(event, origin) {
  * window when the site's policy refuses the frame (S1, S3). Both talk the
  * same vocabulary, to the agent's origin only.
  */
-export function useAgentChannel(site) {
+export function useAgentChannel(site, onClose) {
   const frameRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const popupRef = useRef(null);
   // "frame" | "blocked" (the site refuses the frame)
   const [mode, setMode] = useState("frame");
@@ -118,6 +120,9 @@ export function useAgentChannel(site) {
           break;
         case "reload":
           window.location.reload();
+          break;
+        case "close":
+          if (onCloseRef.current) onCloseRef.current();
           break;
         default:
           break;
@@ -278,44 +283,17 @@ export function AgentHighlight({ target, onDone }) {
 }
 
 /**
- * The Agent tab: the iframe, loaded the first time the tab opens and kept
+ * The Agent view: the iframe, loaded the first time the view opens and kept
  * afterwards (a turn goes on while the sidebar shows the annotations), or the
- * detached window when the site refuses the frame. Above it, « show the
- * agent » an element or a zone of the page.
+ * detached window when the site refuses the frame. The frame draws its own
+ * header; under its composer, « show the agent » an element or a zone of the
+ * page.
  */
 export function AgentPanel({ site, channel, load, picking, onPick, notice }) {
   const showBar = channel.connected;
+  const note = picking ? (picking === "pin" ? t.agentPickPin : t.agentPickRegion) : notice;
   return (
     <div class="fa-agent-body">
-      {showBar && (
-        <div class="fa-agent-show">
-          <span>{t.agentShow}</span>
-          <button
-            type="button"
-            class={"fa-chip" + (picking === "pin" ? " fa-chip-active" : "")}
-            onClick={() => onPick(picking === "pin" ? null : "pin")}
-          >
-            <IconPin /> {t.agentShowElement}
-          </button>
-          <button
-            type="button"
-            class={"fa-chip" + (picking === "region" ? " fa-chip-active" : "")}
-            onClick={() => onPick(picking === "region" ? null : "region")}
-          >
-            <IconRegion /> {t.agentShowRegion}
-          </button>
-        </div>
-      )}
-      {picking && (
-        <p class="fa-agent-note" role="status">
-          {picking === "pin" ? t.agentPickPin : t.agentPickRegion}
-        </p>
-      )}
-      {notice && !picking && (
-        <p class="fa-agent-note" role="status">
-          {notice}
-        </p>
-      )}
       {channel.mode === "frame" && load && (
         <iframe
           ref={channel.frameRef}
@@ -339,6 +317,34 @@ export function AgentPanel({ site, channel, load, picking, onPick, notice }) {
             <IconExternal />{" "}
             {channel.detached === "open" ? t.agentWindowFocus : t.agentWindowOpenButton}
           </button>
+        </div>
+      )}
+      {(showBar || note) && (
+        <div class="fa-agent-foot">
+          {note && (
+            <p class="fa-agent-note" role="status">
+              {note}
+            </p>
+          )}
+          {showBar && (
+            <div class="fa-agent-show">
+              <span>{t.agentShow}</span>
+              <button
+                type="button"
+                class={"fa-chip" + (picking === "pin" ? " fa-chip-active" : "")}
+                onClick={() => onPick(picking === "pin" ? null : "pin")}
+              >
+                <IconPin /> {t.agentShowElement}
+              </button>
+              <button
+                type="button"
+                class={"fa-chip" + (picking === "region" ? " fa-chip-active" : "")}
+                onClick={() => onPick(picking === "region" ? null : "region")}
+              >
+                <IconRegion /> {t.agentShowRegion}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

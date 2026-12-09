@@ -238,7 +238,7 @@ export function App() {
   // « Show the agent »: null | "pin" | "region"
   const [agentPick, setAgentPick] = useState(null);
   const [agentNotice, setAgentNotice] = useState(null);
-  const agent = useAgentChannel(agentSite);
+  const agent = useAgentChannel(agentSite, () => setSidebarOpen(false));
   useNavigationGuard(agent.busy);
   // A member connected in the agent's panel signs with their verified
   // identity; anyone else with the identity they declared.
@@ -758,7 +758,7 @@ export function App() {
   const openPos = openId ? positions[openId] : null;
 
   return (
-    <div class="fa-root">
+    <div class={"fa-root" + (sidebarOpen ? " fa-root-sidebar" : "")}>
       <CaptureOverlay
         active={
           Boolean(agentPick) ||
@@ -826,8 +826,7 @@ export function App() {
       <Sidebar
         open={sidebarOpen}
         tab={sidebarTab}
-        onTab={setSidebarTab}
-        agentBusy={agent.busy}
+        agentFramed={agent.mode === "frame"}
         agent={
           agentSite ? (
             <AgentPanel

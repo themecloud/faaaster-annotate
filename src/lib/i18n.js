@@ -50,7 +50,6 @@ const translations = {
     thisPage: "Cette page",
     wholeSite: "Tout le site",
     agent: "Agent",
-    agentBusy: "L'agent répond",
     agentShow: "Montrer à l'agent :",
     agentShowElement: "Un élément",
     agentShowRegion: "Une zone",
@@ -66,6 +65,7 @@ const translations = {
     agentWindowFocus: "Afficher la fenêtre de l'agent",
     agentWindowOpen: "L'agent est ouvert dans une fenêtre à côté du site.",
     agentWindowClosed: "La fenêtre de l'agent est fermée.",
+    close: "Fermer",
     agentWindowRefused:
       "Votre navigateur a bloqué la fenêtre de l'agent. Autorisez les fenêtres pour ce site, puis réessayez.",
     otherPage: "Voir sur la page",
@@ -131,7 +131,6 @@ const translations = {
     thisPage: "This page",
     wholeSite: "Whole site",
     agent: "Agent",
-    agentBusy: "The agent is answering",
     agentShow: "Show the agent:",
     agentShowElement: "An element",
     agentShowRegion: "A zone",
@@ -147,6 +146,7 @@ const translations = {
     agentWindowFocus: "Show the agent's window",
     agentWindowOpen: "The agent is open in a window beside the site.",
     agentWindowClosed: "The agent's window is closed.",
+    close: "Close",
     agentWindowRefused:
       "Your browser blocked the agent's window. Allow windows for this site, then try again.",
     otherPage: "Open on page",
