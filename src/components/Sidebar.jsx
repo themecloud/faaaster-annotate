@@ -87,6 +87,12 @@ export function Sidebar({
   onEditComment,
   onDeleteComment,
   onClose,
+  // the page the list belongs to, and how to open another one: in the shell,
+  // the page in the frame
+  pathname = window.location.pathname,
+  navigate = (href) => {
+    window.location.href = href;
+  },
 }) {
   const [filter, setFilter] = useState("all");
   const [expandedId, setExpandedId] = useState(null);
@@ -209,7 +215,7 @@ export function Sidebar({
               const comments = getComments(annotation);
               const replies = Math.max(0, comments.length - 1);
               const status = statusInfo(getStatus(annotation));
-              const otherPage = isSite && annotation.url && pagePath(annotation.url) !== window.location.pathname;
+              const otherPage = isSite && annotation.url && pagePath(annotation.url) !== pathname;
               const located = !otherPage && !!positions[annotation.id];
               const expanded = expandedId === annotation.id;
               const screenshot = annotation.meta && annotation.meta.screenshot;
@@ -228,8 +234,7 @@ export function Sidebar({
                       title={located || otherPage ? "" : t.notLocated}
                       onClick={() => {
                         if (otherPage) {
-                          window.location.href =
-                            pagePath(annotation.url) + "#fa=" + encodeURIComponent(annotation.id);
+                          navigate(pagePath(annotation.url) + "#fa=" + encodeURIComponent(annotation.id));
                         } else if (located) {
                           onSelect(annotation.id);
                         } else {

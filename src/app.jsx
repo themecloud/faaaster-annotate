@@ -47,6 +47,17 @@ import {
   panelRequested,
   panelSite,
 } from "./lib/panel.js";
+import { pageUrl, shellUrl } from "./lib/shell.js";
+
+// Under this width the sidebar covers the page (styles.css).
+const NARROW = 640;
+
+/** The shell's state, followed while this page is its frame (lib/shell.js). */
+function useShellState(shell) {
+  const [state, setState] = useState(() => (shell ? shell.getState() : null));
+  useEffect(() => (shell ? shell.subscribe(setState) : undefined), [shell]);
+  return state;
+}
 
 function initialState() {
   const cookie = readState();
@@ -217,29 +228,55 @@ function usePositions(annotations, draft) {
   return positions;
 }
 
-export function App() {
+/**
+ * The widget of a page. `shell`: the panel's shell when this page is its
+ * frame (lib/shell.js) — the shell then holds the sidebar and the agent's
+ * channel, this page keeps the toolbar, the pins and the inspector.
+ */
+export function App({ shell = null }) {
+  const framed = Boolean(shell);
+  const shellState = useShellState(shell);
   const init = useMemo(initialState, []);
   const [annotations, setAnnotations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState(init.mode);
   const [identity, setIdentity] = useState(init.identity);
   const [pinsVisible, setPinsVisible] = useState(true);
-  // The agent's panel: only with the marker or ?fa_panel=1 (question 15).
-  // From the dashboard's « Ouvrir sur le site », the Agent tab opens at once.
-  const agentSite = useMemo(() => (panelRequested() ? panelSite() : null), []);
-  const [sidebarOpen, setSidebarOpen] = useState(
-    () => Boolean(agentSite) && openedFromDashboard()
+  // The agent's panel: only with the marker or ?fa_panel= (question 15). In
+  // the shell's frame, the shell runs it. In a page of its own, the panel
+  // opens in the shell (lib/shell.js); in the page itself only with
+  // ?fa_panel= (the page the plugin served instead of the shell, or one that
+  // refuses the shell's frame), where it opens at once.
+  const agentSite = useMemo(() => (!framed && panelRequested() ? panelSite() : null), [framed]);
+  const inlinePanel = useMemo(() => !framed && openedFromDashboard(), [framed]);
+  const [ownSidebarOpen, setOwnSidebarOpen] = useState(
+    () => Boolean(agentSite) && inlinePanel
   );
-  const [sidebarTab, setSidebarTab] = useState(() =>
-    agentSite && openedFromDashboard() ? "agent" : "tasks"
+  const [ownSidebarTab, setOwnSidebarTab] = useState(() =>
+    agentSite && inlinePanel ? "agent" : "tasks"
   );
+  const sidebarOpen = framed ? shellState.sidebarOpen : ownSidebarOpen;
+  const sidebarTab = framed ? shellState.tab : ownSidebarTab;
+  const closeSidebar = () => (framed ? shell.close() : setOwnSidebarOpen(false));
+  const narrow = () => (framed ? shell.narrow() : window.innerWidth < NARROW);
   // The iframe loads the first time the tab opens, and stays.
   const [agentLoaded, setAgentLoaded] = useState(false);
   // « Show the agent »: null | "pin" | "region"
-  const [agentPick, setAgentPick] = useState(null);
+  const [ownAgentPick, setOwnAgentPick] = useState(null);
+  const agentPick = framed ? shellState.agentPick : ownAgentPick;
+  const setAgentPick = framed ? shell.setAgentPick : setOwnAgentPick;
   const [agentNotice, setAgentNotice] = useState(null);
-  const agent = useAgentChannel(agentSite, () => setSidebarOpen(false));
-  useNavigationGuard(agent.busy);
+  const channel = useAgentChannel(agentSite, { onClose: () => setOwnSidebarOpen(false) });
+  const agent = framed
+    ? {
+        connected: shellState.agent.connected,
+        identity: shellState.agent.identity,
+        busy: shellState.agent.busy,
+        writeAnnotation: shell.writeAnnotation,
+      }
+    : channel;
+  // In the shell's frame, going to another page keeps the agent's answer.
+  useNavigationGuard(!framed && channel.busy);
   // A member connected in the agent's panel signs with their verified
   // identity; anyone else with the identity they declared.
   const author = agent.identity || identity;
@@ -308,7 +345,7 @@ export function App() {
       if (agentPick) setAgentPick(null);
       else if (draft) setDraft(null);
       else if (openId) setOpenId(null);
-      else if (sidebarOpen) setSidebarOpen(false);
+      else if (sidebarOpen) closeSidebar();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -474,16 +511,27 @@ export function App() {
     setDraft(null);
     setOpenId(null);
     // the sidebar covers the page on a phone
-    if (window.innerWidth < 640) setSidebarOpen(false);
+    if (narrow()) closeSidebar();
   };
+
+  // The shell's « show the agent » starts a pick here: what was being
+  // written gives way, like a pick started from this page.
+  useEffect(() => {
+    if (!framed || !agentPick) return;
+    setDraft(null);
+    setOpenId(null);
+  }, [framed, agentPick]);
 
   // « Show the agent »: the element or the zone, its context and a cropped
   // capture go to the agent, which joins them to the client's next message
   // (conception du panneau, § 5). The capture is best effort.
   const showAgent = async (spec, context) => {
     setAgentPick(null);
-    setSidebarTab("agent");
-    setSidebarOpen(true);
+    if (framed) shell.openAgent();
+    else {
+      setOwnSidebarTab("agent");
+      setOwnSidebarOpen(true);
+    }
     let capture = null;
     try {
       const { blob } = await captureAnnotation(spec);
@@ -493,12 +541,17 @@ export function App() {
     } catch (error) {
       console.warn("[faaaster-annotate] agent capture skipped", error);
     }
-    const sent = agent.post("context", {
+    const payload = {
       url: window.location.href,
       title: document.title || null,
       context: context || { v: 1 },
       capture,
-    });
+    };
+    if (framed) {
+      shell.sendContext(payload);
+      return;
+    }
+    const sent = channel.post("context", payload);
     if (!sent) console.warn("[faaaster-annotate] the agent is not reachable");
     setAgentNotice(sent ? t.agentContextSent : t.agentContextFailed);
   };
@@ -709,7 +762,7 @@ export function App() {
   };
 
   const onSelect = (id) => {
-    if (window.innerWidth < 640) setSidebarOpen(false);
+    if (narrow()) closeSidebar();
     const annotation = annotations.find((a) => a.id === id);
     if (!annotation) return;
     const resolved = resolveAnchor(annotation);
@@ -751,14 +804,62 @@ export function App() {
     });
     const url = new URL(window.location.href);
     url.searchParams.delete("t");
-    window.location.href = url.href;
+    // from the shell's frame, the whole window goes to the page
+    if (framed) shell.leave(pageUrl(url.href));
+    else window.location.href = url.href;
+  };
+
+  // The shell's sidebar lists this page's annotations; its actions run here.
+  useEffect(() => {
+    if (!framed) return;
+    shell.setPage({
+      annotations,
+      positions,
+      activeId: openId,
+      identity: author,
+      pathname: window.location.pathname,
+      onSelect,
+      onReply,
+      onStatus,
+      onEditComment,
+      onDeleteComment,
+    });
+  });
+  useEffect(() => {
+    if (!framed) return;
+    const leave = () => shell.setPage(null);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, [framed]);
+
+  const toggleTasks = () => {
+    if (framed) shell.toggleTasks();
+    else if (ownSidebarOpen && ownSidebarTab === "tasks") setOwnSidebarOpen(false);
+    else {
+      setOwnSidebarTab("tasks");
+      setOwnSidebarOpen(true);
+    }
+  };
+
+  const toggleAgent = () => {
+    if (framed) shell.toggleAgent();
+    // the panel opens in the shell, the page in its frame
+    else if (!inlinePanel) window.location.href = shellUrl(window.location.href);
+    else if (ownSidebarOpen && ownSidebarTab === "agent") setOwnSidebarOpen(false);
+    else {
+      setOwnSidebarTab("agent");
+      setOwnSidebarOpen(true);
+    }
   };
 
   const open = annotations.find((a) => a.id === openId);
   const openPos = openId ? positions[openId] : null;
 
   return (
-    <div class={"fa-root" + (sidebarOpen ? " fa-root-sidebar" : "")}>
+    <div class={"fa-root" + (sidebarOpen && !framed ? " fa-root-sidebar" : "")}>
       <CaptureOverlay
         active={
           Boolean(agentPick) ||
@@ -820,36 +921,38 @@ export function App() {
         />
       )}
       {pinsVisible && <OffscreenIndicators positions={positions} />}
-      {agent.highlight && (
-        <AgentHighlight target={agent.highlight} onDone={agent.clearHighlight} />
+      {!framed && channel.highlight && (
+        <AgentHighlight target={channel.highlight} onDone={channel.clearHighlight} />
       )}
-      <Sidebar
-        open={sidebarOpen}
-        tab={sidebarTab}
-        agentFramed={agent.mode === "frame"}
-        agent={
-          agentSite ? (
-            <AgentPanel
-              site={agentSite}
-              channel={agent}
-              load={agentLoaded}
-              picking={agentPick}
-              onPick={startAgentPick}
-              notice={agentNotice}
-            />
-          ) : null
-        }
-        annotations={annotations}
-        positions={positions}
-        activeId={openId}
-        identity={author}
-        onSelect={onSelect}
-        onReply={onReply}
-        onStatus={onStatus}
-        onEditComment={onEditComment}
-        onDeleteComment={onDeleteComment}
-        onClose={() => setSidebarOpen(false)}
-      />
+      {!framed && (
+        <Sidebar
+          open={sidebarOpen}
+          tab={sidebarTab}
+          agentFramed={channel.mode === "frame"}
+          agent={
+            agentSite && inlinePanel ? (
+              <AgentPanel
+                site={agentSite}
+                channel={channel}
+                load={agentLoaded}
+                picking={agentPick}
+                onPick={startAgentPick}
+                notice={agentNotice}
+              />
+            ) : null
+          }
+          annotations={annotations}
+          positions={positions}
+          activeId={openId}
+          identity={author}
+          onSelect={onSelect}
+          onReply={onReply}
+          onStatus={onStatus}
+          onEditComment={onEditComment}
+          onDeleteComment={onDeleteComment}
+          onClose={() => setOwnSidebarOpen(false)}
+        />
+      )}
       {showIntro && mode !== "comment" && (
         <Intro onDismiss={() => setShowIntro(false)} />
       )}
@@ -870,23 +973,11 @@ export function App() {
         pinsVisible={pinsVisible}
         onTogglePins={() => setPinsVisible(!pinsVisible)}
         sidebarOpen={sidebarOpen && sidebarTab === "tasks"}
-        onToggleSidebar={() => {
-          if (sidebarOpen && sidebarTab === "tasks") setSidebarOpen(false);
-          else {
-            setSidebarTab("tasks");
-            setSidebarOpen(true);
-          }
-        }}
-        agent={Boolean(agentSite)}
+        onToggleSidebar={toggleTasks}
+        agent={framed ? shellState.agent.available : Boolean(agentSite)}
         agentOpen={sidebarOpen && sidebarTab === "agent"}
         agentBusy={agent.busy}
-        onToggleAgent={() => {
-          if (sidebarOpen && sidebarTab === "agent") setSidebarOpen(false);
-          else {
-            setSidebarTab("agent");
-            setSidebarOpen(true);
-          }
-        }}
+        onToggleAgent={toggleAgent}
         count={annotations.length}
         loading={loading}
         onDisable={onDisable}

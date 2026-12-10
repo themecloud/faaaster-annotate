@@ -17,6 +17,13 @@ const POPUP_WIDTH = 440;
 // a connected member's note: the agent's answer, else the relay writes it
 const ANNOTATION_WAIT_MS = 20000;
 
+function pageDocument(page) {
+  if (!page.document) return document;
+  const doc = page.document();
+  if (!doc) console.warn("[faaaster-annotate] the page is not reachable");
+  return doc;
+}
+
 function requestId() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
 }
@@ -34,11 +41,17 @@ function blocksFrame(event, origin) {
  * The channel with the agent: the iframe in the sidebar, or the detached
  * window when the site's policy refuses the frame (S1, S3). Both talk the
  * same vocabulary, to the agent's origin only.
+ *
+ * `page`: where the agent's requests take effect. By default this page; in
+ * the shell, the page in its frame:
+ *   document()      the page's document (highlight, preview-css)
+ *   reload(scope)   show a change written to the site
+ *   onClose()       the frame's close button
  */
-export function useAgentChannel(site, onClose) {
+export function useAgentChannel(site, page = {}) {
   const frameRef = useRef(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const pageRef = useRef(page);
+  pageRef.current = page;
   const popupRef = useRef(null);
   // "frame" | "blocked" (the site refuses the frame)
   const [mode, setMode] = useState("frame");
@@ -112,17 +125,22 @@ export function useAgentChannel(site, onClose) {
         case "turn-state":
           setBusy(message.payload.busy);
           break;
-        case "highlight":
-          setHighlight(highlightTarget(message.payload));
+        case "highlight": {
+          const doc = pageDocument(pageRef.current);
+          setHighlight(doc ? highlightTarget(message.payload, doc) : null);
           break;
-        case "preview-css":
-          previewCss(message.payload.css);
+        }
+        case "preview-css": {
+          const doc = pageDocument(pageRef.current);
+          if (doc) previewCss(message.payload.css, doc);
           break;
+        }
         case "reload":
-          window.location.reload();
+          if (pageRef.current.reload) pageRef.current.reload(message.payload.scope);
+          else window.location.reload();
           break;
         case "close":
-          if (onCloseRef.current) onCloseRef.current();
+          if (pageRef.current.onClose) pageRef.current.onClose();
           break;
         default:
           break;
@@ -198,7 +216,7 @@ export function useAgentChannel(site, onClose) {
     const left = Math.max(0, (window.screenX || 0) + window.outerWidth - POPUP_WIDTH - 24);
     const top = Math.max(0, (window.screenY || 0) + 24);
     const popup = window.open(
-      embedUrl(site),
+      embedUrl(site, { framed: Boolean(pageRef.current.reload) }),
       "faaaster-agent",
       "popup,width=" + POPUP_WIDTH + ",height=" + height + ",left=" + left + ",top=" + top
     );
@@ -234,18 +252,22 @@ export function useNavigationGuard(busy) {
   }, [busy]);
 }
 
-function viewportBox(target) {
+function viewportBox(target, view) {
   if (target.el) {
     if (!target.el.isConnected) return null;
     const r = target.el.getBoundingClientRect();
     return { left: r.left, top: r.top, width: r.width, height: r.height };
   }
   const { x, y, width, height } = target.rect;
-  return { left: x - window.scrollX, top: y - window.scrollY, width, height };
+  return { left: x - view.scrollX, top: y - view.scrollY, width, height };
 }
 
-/** What the agent talks about, outlined on the page for a few seconds. */
-export function AgentHighlight({ target, onDone }) {
+/**
+ * What the agent talks about, outlined on the page for a few seconds.
+ * `view`: the page's window — in the shell, the frame's, which starts at the
+ * shell's top left corner: its coordinates are the shell's.
+ */
+export function AgentHighlight({ target, onDone, view = window }) {
   const [box, setBox] = useState(null);
 
   useEffect(() => {
@@ -254,15 +276,15 @@ export function AgentHighlight({ target, onDone }) {
       target.el.scrollIntoView({ behavior: "smooth", block: "center" });
     } else {
       const { x, y, width, height } = target.rect;
-      window.scrollTo({
-        left: Math.max(0, x + width / 2 - window.innerWidth / 2),
-        top: Math.max(0, y + height / 2 - window.innerHeight / 2),
+      view.scrollTo({
+        left: Math.max(0, x + width / 2 - view.innerWidth / 2),
+        top: Math.max(0, y + height / 2 - view.innerHeight / 2),
         behavior: "smooth",
       });
     }
     let frame = 0;
     const follow = () => {
-      setBox(viewportBox(target));
+      setBox(viewportBox(target, view));
       frame = requestAnimationFrame(follow);
     };
     follow();
@@ -271,7 +293,7 @@ export function AgentHighlight({ target, onDone }) {
       cancelAnimationFrame(frame);
       window.clearTimeout(timer);
     };
-  }, [target]);
+  }, [target, view]);
 
   if (!target || !box) return null;
   return (
@@ -289,8 +311,9 @@ export function AgentHighlight({ target, onDone }) {
  * header; under its composer, « show the agent » an element or a zone of the
  * page.
  */
-export function AgentPanel({ site, channel, load, picking, onPick, notice }) {
-  const showBar = channel.connected;
+export function AgentPanel({ site, channel, load, picking, onPick, notice, framed = false }) {
+  // the page's widget picks the element or the zone: without it, no picking
+  const showBar = channel.connected && Boolean(onPick);
   const note = picking ? (picking === "pin" ? t.agentPickPin : t.agentPickRegion) : notice;
   return (
     <div class="fa-agent-body">
@@ -298,7 +321,7 @@ export function AgentPanel({ site, channel, load, picking, onPick, notice }) {
         <iframe
           ref={channel.frameRef}
           class="fa-agent-frame"
-          src={embedUrl(site)}
+          src={embedUrl(site, { framed })}
           title={t.agent}
         />
       )}

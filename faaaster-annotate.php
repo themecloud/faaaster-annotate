@@ -3,7 +3,7 @@
 /**
  * Plugin Name: Faaaster Annotations
  * Description: Visual feedback & collaboration on your WordPress website — leave annotations directly on the front-end.
- * Version: 2.0.1
+ * Version: 2.1.2
  * Author: Faaaster.io
  * Author URI: https://www.faaaster.io/
  * License: GPL-2.0-or-later
@@ -14,14 +14,14 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('FAAASTER_ANNOTATE_VERSION', '2.0.1');
+define('FAAASTER_ANNOTATE_VERSION', '2.1.2');
 
 /**
  * Decide whether the widget should load for this request.
  * Same gating rules as v1: trial_bypass cookie required, "disabled" flag in
  * the faaaster-annotate cookie wins unless the request carries ?t= (share
- * link) or ?fa_panel=1 (the dashboard's « Ouvrir sur le site », which opens
- * the agent's panel).
+ * link) or ?fa_panel= (the dashboard's « Ouvrir sur le site », which opens
+ * the agent's panel), or is the page the panel's shell shows in its frame.
  */
 function faaaster_annotate_should_load()
 {
@@ -33,7 +33,12 @@ function faaaster_annotate_should_load()
         return false;
     }
 
-    if (isset($_COOKIE['faaaster-annotate']) && !isset($_GET['t']) && !isset($_GET['fa_panel'])) {
+    if (
+        isset($_COOKIE['faaaster-annotate']) &&
+        !isset($_GET['t']) &&
+        !isset($_GET['fa_panel']) &&
+        !faaaster_annotate_framed()
+    ) {
         $state = json_decode(stripslashes($_COOKIE['faaaster-annotate']));
         if ($state && !empty($state->disabled)) {
             return false;
@@ -43,7 +48,25 @@ function faaaster_annotate_should_load()
     return true;
 }
 
+/**
+ * A page of the site shown in a frame of the site itself: the browser says
+ * so (Fetch Metadata). The panel's shell shows its page that way; the widget
+ * runs there only below the shell (src/lib/shell.js).
+ */
+function faaaster_annotate_framed()
+{
+    return isset($_SERVER['HTTP_SEC_FETCH_DEST'], $_SERVER['HTTP_SEC_FETCH_SITE']) &&
+        $_SERVER['HTTP_SEC_FETCH_DEST'] === 'iframe' &&
+        $_SERVER['HTTP_SEC_FETCH_SITE'] === 'same-origin';
+}
+
 add_action('wp_enqueue_scripts', 'faaaster_annotate_enqueue');
+
+function faaaster_annotate_bundle_version()
+{
+    $bundle = plugin_dir_path(__FILE__) . 'dist/faaaster-annotate.js';
+    return file_exists($bundle) ? FAAASTER_ANNOTATE_VERSION . '-' . filemtime($bundle) : null;
+}
 
 function faaaster_annotate_enqueue()
 {
@@ -51,8 +74,8 @@ function faaaster_annotate_enqueue()
         return;
     }
 
-    $bundle = plugin_dir_path(__FILE__) . 'dist/faaaster-annotate.js';
-    if (!file_exists($bundle)) {
+    $version = faaaster_annotate_bundle_version();
+    if (!$version) {
         return;
     }
 
@@ -60,10 +83,16 @@ function faaaster_annotate_enqueue()
         'faaaster-annotate',
         plugin_dir_url(__FILE__) . 'dist/faaaster-annotate.js',
         array(),
-        FAAASTER_ANNOTATE_VERSION . '-' . filemtime($bundle),
+        $version,
         true
     );
 
+    wp_localize_script('faaaster-annotate', 'appConfig', faaaster_annotate_config());
+}
+
+/** What the widget reads (src/config.js). */
+function faaaster_annotate_config()
+{
     // Identity: WP user if logged in, otherwise optional ?user= / ?email=
     // from share links (the widget falls back to its own cookie / modal).
     $username = null;
@@ -80,7 +109,7 @@ function faaaster_annotate_enqueue()
         $email = sanitize_email(wp_unslash($_GET['email']));
     }
 
-    wp_localize_script('faaaster-annotate', 'appConfig', array(
+    return array(
         'locale' => get_locale(),
         'user' => $username,
         'email' => $email,
@@ -94,7 +123,98 @@ function faaaster_annotate_enqueue()
             'applicationId' => (string) APP_ID,
             'instanceName' => (string) BRANCH,
         ),
-    ));
+        // The Faaaster stylesheet, which the shell swaps in place when only
+        // it changed (§ 10).
+        'retouches' => content_url('faaaster/retouches.css'),
+    );
+}
+
+/**
+ * The agent's panel with the page in a frame (conception du panneau, § 4,
+ * « Navigation », N3): for ?fa_panel=1, a shell instead of the page. The
+ * sidebar sits on its right; on its left, a frame of the same origin shows
+ * the page, without the marker. Reloading the page or going to another page
+ * of the site reloads the frame only: the agent's iframe and its
+ * conversation stay. ?fa_panel=page keeps the panel in the page itself, for
+ * a page that refuses the frame.
+ *
+ * Nothing of the theme or of the other plugins runs in the shell: it holds
+ * the widget's bundle and the frame, nothing else.
+ */
+add_action('template_redirect', 'faaaster_annotate_shell', 0);
+
+function faaaster_annotate_shell()
+{
+    if (!isset($_GET['fa_panel']) || $_GET['fa_panel'] !== '1') {
+        return;
+    }
+    if (!isset($_SERVER['REQUEST_METHOD']) || $_SERVER['REQUEST_METHOD'] !== 'GET') {
+        return;
+    }
+    if (is_feed() || is_robots() || is_trackback() || is_embed() || !faaaster_annotate_should_load()) {
+        return;
+    }
+    $version = faaaster_annotate_bundle_version();
+    if (!$version) {
+        return;
+    }
+
+    $config = faaaster_annotate_config();
+    $config['shell'] = true;
+    $page = remove_query_arg('fa_panel');
+    $icon = get_site_icon_url(32);
+    $charset = get_bloginfo('charset');
+
+    nocache_headers();
+    header('Content-Type: text/html; charset=' . $charset);
+    header('X-Robots-Tag: noindex, nofollow');
+
+    echo '<!DOCTYPE html>' . "\n";
+    echo '<html lang="' . esc_attr(get_bloginfo('language')) . '">' . "\n";
+    echo '<head>' . "\n";
+    echo '<meta charset="' . esc_attr($charset) . '">' . "\n";
+    echo '<meta name="viewport" content="width=device-width, initial-scale=1">' . "\n";
+    echo '<meta name="robots" content="noindex, nofollow">' . "\n";
+    echo '<title>' . esc_html(wp_get_document_title()) . '</title>' . "\n";
+    if ($icon) {
+        echo '<link rel="icon" href="' . esc_url($icon) . '">' . "\n";
+    }
+    // The frame takes what the sidebar (400 px, src/styles.css) leaves; on a
+    // phone the sidebar covers it.
+    echo '<style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}'
+        . '#faaaster-shell-page{position:fixed;top:0;left:0;width:100%;height:100%;border:0;display:block}'
+        . '@media (min-width:640px){body.fa-shell-sidebar #faaaster-shell-page{width:calc(100% - 400px)}}'
+        . '</style>' . "\n";
+    echo '<script>window.appConfig = ' . wp_json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP) . ';</script>' . "\n";
+    echo '</head>' . "\n";
+    echo '<body class="fa-shell-sidebar">' . "\n";
+    echo '<iframe id="faaaster-shell-page" src="' . esc_url($page) . '" title="'
+        . esc_attr(get_bloginfo('name')) . '"></iframe>' . "\n";
+    echo '<script src="' . esc_url(add_query_arg('ver', $version, plugin_dir_url(__FILE__) . 'dist/faaaster-annotate.js')) . '"></script>' . "\n";
+    echo '</body>' . "\n";
+    echo '</html>' . "\n";
+    exit;
+}
+
+/**
+ * A plugin that forbids every frame (X-Frame-Options: DENY) would leave the
+ * shell's frame empty: for the page the shell frames, the site's own origin
+ * may frame it (SAMEORIGIN), nothing more.
+ */
+add_action('template_redirect', 'faaaster_annotate_frame_headers', PHP_INT_MAX);
+
+function faaaster_annotate_frame_headers()
+{
+    if (headers_sent() || !faaaster_annotate_framed() || !faaaster_annotate_should_load()) {
+        return;
+    }
+    foreach (headers_list() as $header) {
+        if (preg_match('/^X-Frame-Options:\s*DENY\b/i', $header)) {
+            header_remove('X-Frame-Options');
+            header('X-Frame-Options: SAMEORIGIN');
+            return;
+        }
+    }
 }
 
 /**

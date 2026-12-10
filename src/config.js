@@ -16,6 +16,10 @@ export const config = {
   pollInterval: typeof wp.pollInterval === "number" ? wp.pollInterval : 15000,
   // The agent's panel: the site and Faaaster's host (lib/panel.js).
   agent: wp.agent || null,
+  // This document is the panel's shell, the page in its frame (lib/shell.js).
+  shell: wp.shell === true,
+  // The Faaaster stylesheet's address (wp-content/faaaster/retouches.css).
+  retouches: typeof wp.retouches === "string" ? wp.retouches : null,
 };
 
 // Page key used to partition annotations server-side. Kept byte-identical to

@@ -8,7 +8,8 @@ n'importe où sur la page, threads de commentaires, statuts, sidebar de suivi.
 
 - **`faaaster-annotate.php`** — plugin WordPress : gating (cookie
   `trial_bypass`, flag `disabled`, lien de partage `?t=`, entrée du panneau
-  `?fa_panel=1`), enqueue du bundle et de `retouches.css`,
+  `?fa_panel=1`), coquille du panneau (la page dans un cadre, voir
+  « Panneau de l'agent »), enqueue du bundle et de `retouches.css`,
   proxy REST `annotate/v1/{annotations,proxy,users}` vers l'API Faaaster
   (`app.faaaster.io`).
 - **`src/`** — application front en Preact, rendue dans un Shadow DOM
@@ -34,6 +35,8 @@ n'importe où sur la page, threads de commentaires, statuts, sidebar de suivi.
     décode en UTF-8 invalide), il garde la clé brute
     (`faaaster_annotate_page_key`, reproduite par Next dans
     `relayPageKey`).
+  - `shell.jsx` + `lib/shell.js` — la coquille du panneau de l'agent : la
+    barre latérale et l'agent dans la fenêtre, la page dans un cadre.
 - **`dist/faaaster-annotate.js`** — bundle commité, chargé par le plugin.
   Aucun tooling nécessaire côté site.
 
@@ -223,7 +226,28 @@ son hôte.
 
 - **Entrée.** Le tableau de bord ouvre la page avec `?fa_panel=1` (par
   `/_tc/trial.php` sur un site privé) : la vue Agent s'ouvre et l'iframe se
-  charge. `?fa_panel=1` passe outre le flag `disabled`, comme `?t=`.
+  charge. `?fa_panel=1` passe outre le flag `disabled`, comme `?t=`. Le
+  bouton Agent d'une page ouverte seule y mène aussi.
+- **Coquille.** Pour `?fa_panel=1`, le plugin sert une page minimale
+  (`template_redirect`, priorité 0) : la page du site dans un cadre
+  même origine `#faaaster-shell-page` (son adresse sans `fa_panel`), et le
+  bundle avec `appConfig.shell = true`. Deux instances du widget : la
+  coquille (`shell.jsx`) tient la barre latérale, l'iframe de l'agent, la
+  surbrillance et la garde N1 ; celle du cadre (`app.jsx`) garde la barre
+  d'outils, les épingles, l'inspecteur et la capture. Elles se parlent par
+  `window.__faaasterShell` (version 1) sur la fenêtre de la coquille ; le
+  cadre attend `faaaster-shell-ready` s'il démarre avant. Recharger ou
+  changer de page ne touche que le cadre : le panneau, la conversation et un
+  tour en cours restent. La barre d'adresse et le titre suivent le cadre
+  (`replaceState`, `fa_panel=1` remis). Les liens vers un autre site,
+  `/wp-admin` ou `wp-login.php` s'ouvrent dans la fenêtre ; ceux du site
+  (même en `_top`) restent dans le cadre. Une page servie au cadre
+  (`Sec-Fetch-Dest: iframe`, même origine) passe outre le flag `disabled`,
+  et un `X-Frame-Options: DENY` posé par PHP y devient `SAMEORIGIN`. Si le
+  premier chargement du cadre est illisible (en-tête du serveur, autre
+  origine), la coquille repart en `?fa_panel=page` : le panneau dans la page
+  elle-même, comme avant. Sur un téléphone (< 640 px), la barre latérale
+  couvre le cadre.
 - **Vues.** La barre d'outils choisit la vue de la barre latérale : la liste
   (Annotations) ou l'Agent. Pas d'onglets. La liste a un en-tête (titre,
   portée « Cette page | Tout le site », croix). L'Agent n'en a pas : l'iframe
@@ -244,7 +268,10 @@ son hôte.
   Iframe → page : `ready`, `connected` (`identity` : nom et e-mail du compte
   Faaaster), `disconnected`, `turn-state` (`busy`), `highlight` (`selector`
   ou `rect` en px du document, comme `context.rect`), `preview-css` (règle
-  essayée dans cette page seule, vide = retirée), `reload`,
+  essayée dans cette page seule, vide = retirée), `reload` (`scope` :
+  `css` = la coquille remplace `retouches.css` sur place, sinon le cadre se
+  recharge à la même position ; un rechargement retire l'essai CSS ; hors
+  coquille, toute la page se recharge),
   `annotation-saved`, `close` (ferme la barre latérale). Tout autre message
   est ignoré.
 - **Notes d'un membre connecté.** Tant que l'iframe est connectée, la note
@@ -257,14 +284,22 @@ son hôte.
   par le relais `annotate/v1`, comme pour un relecteur. L'iframe ne se charge
   qu'à la première ouverture de la vue Agent : avant, les notes passent par
   le relais.
+- **Rafraîchissement.** Dans la coquille, l'adresse de l'iframe porte
+  `page=frame` : l'agent envoie lui-même `reload` quand un tour a écrit sur
+  le site (`css` si seul `retouches.css` a changé). Sans `page=frame`,
+  l'agent montre un avis « Rechargez la page ».
 - **Garde N1.** Pendant un tour (`turn-state` busy), quitter la page demande
-  confirmation : `beforeunload` et liens qui changent de page.
+  confirmation : `beforeunload` et liens qui changent de page. Dans la
+  coquille, seule une sortie de la coquille est gardée : changer de page
+  dans le cadre ne coupe pas le tour.
 - **CSP (S1, S3).** Si la CSP du site refuse l'iframe
   (`securitypolicyviolation` sur `frame-src`), la vue Agent propose d'ouvrir
   l'agent dans une fenêtre à côté (`window.open`) ; le canal passe alors par
   cette fenêtre.
 - **Retouches CSS.** Le plugin charge `wp-content/faaaster/retouches.css`
-  pour tous les visiteurs quand le fichier existe (après le thème).
+  pour tous les visiteurs quand le fichier existe (après le thème, `<link
+  id="faaaster-retouches-css">`). L'agent y écrit toute retouche CSS (sa
+  consigne de page, côté Next), jamais dans un mu-plugin.
 - **Hôte.** `https://app.faaaster.io`, ou `FAAASTER_API_HOST` (même constante
   que le proxy REST) pour un essai local.
 

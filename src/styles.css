@@ -1153,6 +1153,30 @@ button {
   }
 }
 
+/* ---------- the panel's shell (src/shell.jsx) ---------- */
+
+/* The sidebar closed and no widget in the page to open it again. */
+.fa-shell-reopen {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--fa-border);
+  background: var(--fa-surface);
+  box-shadow: var(--fa-shadow);
+  color: var(--fa-text);
+  font-weight: 600;
+}
+
+.fa-shell-reopen:hover {
+  background: var(--fa-surface-2);
+}
+
 /* ---------- modal ---------- */
 
 .fa-modal-backdrop {

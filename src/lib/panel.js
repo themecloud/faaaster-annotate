@@ -9,7 +9,7 @@
 //
 // page → iframe   context
 // iframe → page   ready, connected, disconnected, turn-state, highlight,
-//                 preview-css, reload
+//                 preview-css, reload, annotation-saved, close
 //
 // What the iframe asks of the page has a local effect only: the page sends
 // nothing to a server on its own.
@@ -73,10 +73,19 @@ export function panelSite() {
   };
 }
 
-/** The dashboard's « Ouvrir sur le site » adds ?fa_panel=1 to the page. */
+/**
+ * The dashboard's « Ouvrir sur le site » adds ?fa_panel=1 to the page: the
+ * plugin then serves the shell, which shows the page in a frame beside the
+ * sidebar (lib/shell.js). ?fa_panel=page opens the panel in the page itself,
+ * where the page cannot be framed.
+ */
 export function openedFromDashboard() {
-  return new URLSearchParams(window.location.search).get(MARKER) === "1";
+  const value = new URLSearchParams(window.location.search).get(MARKER);
+  return value === "1" || value === INLINE;
 }
+
+/** The value of ?fa_panel= that keeps the panel in the page, without a shell. */
+export const INLINE = "page";
 
 /**
  * The Agent tab shows only with the marker or ?fa_panel=1, never with a
@@ -101,14 +110,19 @@ export function clearMarker() {
   markerCookie("", 0);
 }
 
-export function embedUrl(site) {
-  // `close`: the sidebar draws no header over the frame, so the frame draws
-  // the close button and asks the page to close the sidebar (`close`).
+/**
+ * `close`: the sidebar draws no header over the frame, so the frame draws the
+ * close button and asks the page to close the sidebar (`close`).
+ * `page=frame`: the page is in the shell's frame, so a reload keeps the panel
+ * open: the agent asks for it on its own once a change is written (`reload`).
+ */
+export function embedUrl(site, options = {}) {
   const query = new URLSearchParams({
     applicationId: site.applicationId,
     instanceName: site.instanceName,
     close: "1",
   });
+  if (options.framed) query.set("page", "frame");
   return site.origin + "/embed/agent?" + query.toString();
 }
 
@@ -169,6 +183,9 @@ export function readPanelMessage(event, expected) {
       return typeof payload.css === "string" && payload.css.length <= PREVIEW_CSS_MAX_CHARS
         ? { type: data.type, payload: { css: payload.css } }
         : null;
+    case "reload":
+      // "css": only the Faaaster stylesheet changed; anything else reloads
+      return { type: data.type, payload: { scope: payload.scope === "css" ? "css" : "page" } };
     case "connected": {
       // the member's verified identity, which signs their notes
       const i = payload.identity;
@@ -211,10 +228,10 @@ export function readPanelMessage(event, expected) {
  * rectangle in document coordinates (CSS px from the page's top left, like
  * `context.rect`).
  */
-export function highlightTarget(payload) {
+export function highlightTarget(payload, doc = document) {
   if (payload.selector) {
     try {
-      const el = document.querySelector(payload.selector);
+      const el = doc.querySelector(payload.selector);
       if (el && !el.closest("#faaaster-annotate-root")) return { el };
     } catch (error) {
       console.warn("[faaaster-annotate] agent highlight selector refused", error);
@@ -230,16 +247,16 @@ const PREVIEW_ID = "faaaster-agent-preview-css";
  * A CSS rule the agent has the client try in this page only (§ 10): nothing
  * is written on the server. An empty rule removes the trial.
  */
-export function previewCss(css) {
-  let style = document.getElementById(PREVIEW_ID);
+export function previewCss(css, doc = document) {
+  let style = doc.getElementById(PREVIEW_ID);
   if (!css) {
     if (style) style.remove();
     return;
   }
   if (!style) {
-    style = document.createElement("style");
+    style = doc.createElement("style");
     style.id = PREVIEW_ID;
-    document.head.appendChild(style);
+    doc.head.appendChild(style);
   }
   style.textContent = css;
 }
@@ -253,9 +270,11 @@ export function blobToDataUrl(blob) {
   });
 }
 
-function linkOf(event) {
+// nodeType, not instanceof: the shell reads the clicks of the page in its
+// frame, whose elements come from another window
+export function linkOf(event) {
   for (const node of event.composedPath()) {
-    if (node instanceof Element && node.matches("a[href], area[href]")) return node;
+    if (node && node.nodeType === 1 && node.matches("a[href], area[href]")) return node;
   }
   return null;
 }
