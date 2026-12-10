@@ -216,6 +216,53 @@ function elementsInRect(rect) {
   );
 }
 
+const SELECTOR_MAX = 400;
+const SRC_MAX = 300;
+
+// The path of an image file, without origin or query: what a CSS rule can
+// target (`img[src*="…"]`) whatever the image's classes.
+function imageFile(el) {
+  if (el.tagName !== "IMG") return null;
+  const attribute = el.getAttribute("src") || "";
+  const raw = attribute && !/^data:/i.test(attribute) ? attribute : el.currentSrc || "";
+  if (!raw || /^data:/i.test(raw)) return null;
+  try {
+    const url = new URL(raw, window.location.href);
+    const path = url.origin === window.location.origin ? url.pathname : url.origin + url.pathname;
+    return path.length <= SRC_MAX ? path : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// How many elements of the page carry the same tag and classes: a rule
+// written on those classes reaches all of them.
+function sharedBy(el) {
+  const classes = Array.from(el.classList).filter((c) => c.length <= 80);
+  if (!classes.length) return null;
+  try {
+    const selector = el.tagName.toLowerCase() + classes.map((c) => "." + CSS.escape(c)).join("");
+    return document.querySelectorAll(selector).length;
+  } catch (e) {
+    return null;
+  }
+}
+
+// What the agent needs to target the element in a rule, sent with « Show the
+// agent » only (not stored with an annotation): a selector that names it
+// alone without its classes (lib/anchor.js), the image file, and how many
+// elements share its classes.
+export function agentTarget(el) {
+  if (!el || el === document.body) return {};
+  const selector = buildSelector(el);
+  const shared = sharedBy(el);
+  return compact({
+    selector: selector.length <= SELECTOR_MAX ? selector : null,
+    src: imageFile(el),
+    sharedBy: shared && shared > 1 ? shared : null,
+  });
+}
+
 function common() {
   return {
     scroll: { x: round(window.scrollX), y: round(window.scrollY) },

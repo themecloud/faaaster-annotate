@@ -263,7 +263,10 @@ son hôte.
   `{ source: "faaaster-agent-panel", version: 1, type, payload }`, origine de
   l'hôte vérifiée, et seulement depuis l'iframe ou la fenêtre détachée.
   Page → iframe : `context` (`url`, `title`, `context` = `pinContext` ou
-  `areaContext`, `capture` = data URL WebP ou JPEG ≤ 4 Mo), envoyé par
+  `areaContext` complété par `agentTarget` : `selector` qui nomme l'élément
+  seul sans ses classes, `src` = fichier de l'image, `sharedBy` = nombre
+  d'éléments qui portent les mêmes classes ; `capture` = data URL WebP ou
+  JPEG ≤ 4 Mo), envoyé par
   « Montrer à l'agent : un élément / une zone » ; `annotation` (ci-dessous).
   Iframe → page : `ready`, `connected` (`identity` : nom et e-mail du compte
   Faaaster), `disconnected`, `turn-state` (`busy`), `highlight` (`selector`

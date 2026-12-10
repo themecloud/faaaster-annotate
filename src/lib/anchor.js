@@ -23,6 +23,10 @@ function isStableId(id) {
   if (!id || id.length > 64) return false;
   if (/\d{4,}/.test(id)) return false;
   if (/^(ember|react|radix|aria)-/.test(id)) return false;
+  // a long hexadecimal run mixing digits and letters: a hash, or a uniqid()
+  // the theme renders anew on every page (Salient's `fws_6b1a85427ded2`)
+  const runs = id.match(/[0-9a-f]{8,}/gi) || [];
+  if (runs.some((run) => /\d/.test(run) && /[a-f]/i.test(run))) return false;
   return true;
 }
 

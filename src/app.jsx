@@ -21,7 +21,7 @@ import {
 } from "./lib/model.js";
 import { captureAnnotation } from "./lib/capture.js";
 import { resolveAnchor, anchorPoint, anchorBox, buildAreaAnchor } from "./lib/anchor.js";
-import { pinContext, areaContext } from "./lib/context.js";
+import { pinContext, areaContext, agentTarget } from "./lib/context.js";
 import { boundsOf, simplify, encodePoints } from "./lib/geometry.js";
 import { t } from "./lib/i18n.js";
 import { Toolbar } from "./components/Toolbar.jsx";
@@ -560,7 +560,7 @@ export function App({ shell = null }) {
     if (agentPick) {
       showAgent(
         { kind: "pin", el, relX: anchor.relX, relY: anchor.relY },
-        safeContext(() => pinContext(el, x, y))
+        safeContext(() => ({ ...pinContext(el, x, y), ...agentTarget(el) }))
       );
       return;
     }
@@ -583,7 +583,7 @@ export function App({ shell = null }) {
             height: rect.height,
           },
         },
-        safeContext(() => areaContext(anchor.el, rect))
+        safeContext(() => ({ ...areaContext(anchor.el, rect), ...agentTarget(anchor.el) }))
       );
       return;
     }
